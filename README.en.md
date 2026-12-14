@@ -2,15 +2,30 @@
 
 [Русский](README.md) · **English**
 
-Spore Universe adds a stage to **Spore: Galactic Adventures** on Windows. Choose a star, change a planet’s climate, seed its oceans and follow a species from a single cell to settlements and space expeditions.
+Spore Universe continues the Space stage. Pick a planet, seed its oceans and follow the descendants of the first cells as they reach land, build settlements and send expeditions to other worlds.
 
-[Mod video](https://www.youtube.com/watch?v=P20mBqRHdYA) · [SeniorSlon on YouTube](https://www.youtube.com/@seniorslon) · [Telegram](https://t.me/seniorslon)
+[Download the mod](https://github.com/SeniorSlon/SporeUniverse/releases/latest) · [Watch the video](https://www.youtube.com/watch?v=P20mBqRHdYA) · [SeniorSlon on YouTube](https://www.youtube.com/@seniorslon) · [Telegram](https://t.me/seniorslon)
 
-## Install and enter the stage
+## Before you install
 
-1. Download `LivingPlanet.sporemod` from [Releases](https://github.com/SeniorSlon/SporeUniverse/releases) and install it with **Spore ModAPI Easy Installer**.
-2. Start Galactic Adventures through **Spore ModAPI Launcher**. From the galaxy menu, select an unused star and choose **Вселенная** (Universe) on the stage wheel.
-3. In an existing Space campaign, the mod watches for a visit to the galactic core. At Steve’s choice screen, press **Enter** to accept, **3** to decline or **Esc** to dismiss the offer. Another core visit can trigger the offer again. See the verification note below.
+Version **4.8.42** requires the Windows edition of **Spore: Galactic Adventures** and the [Spore ModAPI Launcher Kit](https://launcherkit.sporecommunity.com/). The mod ships a 32-bit DLL that uses Spore ModAPI and Direct3D 9. Running the Windows game on Linux through Wine or Proton, or on macOS through Wine or CrossOver, has yet to be tested. If you report a compatibility result, include whether the stage appeared in the game when launched through the ModAPI Launcher.
+
+## Installation
+
+1. Under **Assets** on the release page, download **LivingPlanet.sporemod**. The **Source code** archives are for building the mod.
+2. Open **Spore ModAPI Easy Installer** and select the downloaded file as it is.
+3. Start **Spore ModAPI Launcher**. To check the installation, select an unused star in the galaxy menu and open the stage wheel. Look for **Вселенная** (Universe).
+
+## Two ways to start
+
+| Starting point | What to do |
+| --- | --- |
+| Galaxy menu | Select an unused star and choose **Вселенная** on the stage wheel. Use this route to try the mod before reaching the core in a campaign. |
+| Existing Space campaign | Enter the galactic core. When Steve’s dialogue appears, press **Enter** to advance. At the choice screen, **1** and **2** ask questions, **Enter** accepts, **3** declines and **Esc** dismisses the dialogue. After declining, you can keep flying and revisit the core. See the verification note below. |
+
+## Your first experiment
+
+Open a star system and select a rocky world with water from orbit. Check **Состав планеты** (Planet composition) for a baseline. Choose **Посеять клетки** (Seed cells), resume time with **Продолжить время**, and check the population again after a few generations. If the population grows but remains at the cell stage, check water and atmospheric density. Change one of them using terraforming, leave that mode and compare the result.
 
 ## Explore and simulate a world
 
@@ -25,6 +40,16 @@ Spore Universe adds a stage to **Spore: Galactic Adventures** on Windows. Choose
 ## Saves and verification
 
 The atlas is associated with the home planet of the Space campaign. Use the atlas save command and save the native Spore campaign when exiting. The 4.8.42 build and dialogue-choice tests passed. Entering the core in-game, declining and returning, and verifying the original history and stars after a reload still need a test-slot playthrough. [Changelog](CHANGELOG.md)
+
+In a standard installation the atlas file is `%LOCALAPPDATA%\SporeLivingPlanet\galaxy-stage-<ID>.sav`. The number identifies the campaign’s home planet. A backup should include both the native Spore save and its matching atlas file.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Universe is missing from the wheel | Check that you installed the `.sporemod` with Easy Installer and started Galactic Adventures through ModAPI Launcher. Select an unused star to open the wheel. |
+| Seed cells is unavailable | Return to orbit around a habitable rocky planet, check for water and leave terraforming mode. |
+| The population does not change | Check whether time is paused. If the population is growing but its stage stays the same, check the habitat requirements for that stage. |
 
 ## Contribute
 
