@@ -12,7 +12,7 @@ You need the Windows edition of **Spore: Galactic Adventures** and the [Spore Mo
 
 ## Installation
 
-1. Under **Assets** on the release page, download **LivingPlanet.sporemod**. The **Source code** archives are for building the mod.
+1. Open [Releases](https://github.com/SeniorSlon/SporeUniverse/releases) and find the release marked **Latest**. Under **Assets**, download **LivingPlanet.sporemod**.
 2. Open **Spore ModAPI Easy Installer** and select the downloaded file as it is.
 3. Start the game with **Spore ModAPI Launcher**.
 

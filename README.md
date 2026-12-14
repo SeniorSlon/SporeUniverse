@@ -12,7 +12,7 @@
 
 ## Установка
 
-1. В разделе **Assets** на странице выпуска скачайте **LivingPlanet.sporemod**. Архивы **Source code** предназначены для сборки из исходников.
+1. Откройте [Releases](https://github.com/SeniorSlon/SporeUniverse/releases) и найдите выпуск с пометкой **Latest**. В разделе **Assets** скачайте **LivingPlanet.sporemod**.
 2. Откройте **Spore ModAPI Easy Installer** и выберите скачанный файл целиком.
 3. Запустите игру через **Spore ModAPI Launcher**.
 
