@@ -1,6 +1,6 @@
 # Spore Universe
 
-[Русский](README.md) · **English**
+[Русский](https://github.com/SeniorSlon/SporeUniverse/blob/main/README.md) · **English**
 
 Spore Universe continues the Space stage. Pick a planet, seed its oceans and follow the descendants of the first cells as they reach land, build settlements and send expeditions to other worlds.
 
@@ -8,7 +8,7 @@ Spore Universe continues the Space stage. Pick a planet, seed its oceans and fol
 
 ## Before you install
 
-Version **4.8.42** requires the Windows edition of **Spore: Galactic Adventures** and the [Spore ModAPI Launcher Kit](https://launcherkit.sporecommunity.com/). The mod ships a 32-bit DLL that uses Spore ModAPI and Direct3D 9. Running the Windows game on Linux through Wine or Proton, or on macOS through Wine or CrossOver, has yet to be tested. If you report a compatibility result, include whether the stage appeared in the game when launched through the ModAPI Launcher.
+Version **5.0.0** requires the Windows edition of **Spore: Galactic Adventures** and the [Spore ModAPI Launcher Kit](https://launcherkit.sporecommunity.com/). The mod ships a 32-bit DLL that uses Spore ModAPI and Direct3D 9. Running the Windows game on Linux through Wine or Proton, or on macOS through Wine or CrossOver, has yet to be tested. If you report a compatibility result, include whether the stage appeared in the game when launched through the ModAPI Launcher.
 
 ## Installation
 
@@ -37,11 +37,15 @@ Open a star system and select a rocky world with water from orbit. Check **Со�
 
 **Watch settlements grow.** Tribal and industrial communities produce and transport food and materials. Their stocks and deliveries affect progression. Spacefaring species can launch expeditions and establish colonies when conditions permit.
 
-## Saves and verification
+## Save and back up your campaign
 
-The atlas is associated with the home planet of the Space campaign. Use the atlas save command and save the native Spore campaign when exiting. The 4.8.42 build and dialogue-choice tests passed. Entering the core in-game, declining and returning, and verifying the original history and stars after a reload still need a test-slot playthrough. [Changelog](CHANGELOG.md)
+Use **Сохранить** (Save) in the atlas and confirm the native Spore save when exiting. To back up, close the game and keep the `%APPDATA%\Spore\Games` directory together with `%LOCALAPPDATA%\SporeLivingPlanet\galaxy-stage-<ID>.sav`. The number identifies the campaign’s home planet.
 
-In a standard installation the atlas file is `%LOCALAPPDATA%\SporeLivingPlanet\galaxy-stage-<ID>.sav`. The number identifies the campaign’s home planet. A backup should include both the native Spore save and its matching atlas file.
+## What the playtest covered
+
+On the Segeld test slot, leaving the core system before meeting Steve returned control to the ship. On the next visit Steve awarded the Staff of Life with 42 charges. After declining, saving and restarting Spore, the invitation appeared on re-entry. Accepting opened Universe directly from Space.
+
+After reloading the same slot, the test compared all 42,010 star IDs, coordinates and types. The history screen retained the Space entry and promotion alongside Ascension. This result covers one campaign. SporeCoop compatibility remains unverified.
 
 ## Troubleshooting
 
@@ -55,10 +59,12 @@ In a standard installation the atlas file is `%LOCALAPPDATA%\SporeLivingPlanet\g
 
 Playtest reports, interface improvements, translations and code fixes are welcome. If you test the Steve encounter, include your game and mod versions, how you entered the stage, which answer you chose and what you saw after reloading. Open an [issue](https://github.com/SeniorSlon/SporeUniverse/issues) for a bug. For a change, fork the project and submit a [pull request](https://github.com/SeniorSlon/SporeUniverse/pulls) describing the change and how you tested it.
 
+[Contribution guide](https://github.com/SeniorSlon/SporeUniverse/blob/main/CONTRIBUTING.en.md) · [Changelog](https://github.com/SeniorSlon/SporeUniverse/blob/main/CHANGELOG.md)
+
 ## Build on Windows
 
 Install Visual Studio 2022 with the x86 C++ v143 tools and Windows SDK, Git, Python 3 and Spore ModAPI Launcher Kit. Run `build.cmd` from the repository root. After it succeeds, run `python package.py`. The installer is written to `build/LivingPlanet.sporemod`.
 
 ## License
 
-SeniorSlon’s original source code is available under the [MIT license](LICENSE). The DLL uses Spore ModAPI code, including an allocator licensed under GPL-3.0-or-later. Third-party components retain their respective licenses. Game assets and artwork are outside the MIT grant for the source code. [SDK revision used by this build](https://github.com/Spore-Community/Spore-ModAPI/tree/721b87f46f3673d8fd0cf4380655b1b7e54bd969)
+SeniorSlon’s original source code is available under the [MIT license](https://github.com/SeniorSlon/SporeUniverse/blob/main/LICENSE). The DLL uses Spore ModAPI code, including an allocator licensed under GPL-3.0-or-later. Third-party components retain their respective licenses. Game assets and artwork are outside the MIT grant for the source code. [SDK revision used by this build](https://github.com/Spore-Community/Spore-ModAPI/tree/721b87f46f3673d8fd0cf4380655b1b7e54bd969)

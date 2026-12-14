@@ -1,0 +1,32 @@
+# Contributing to Spore Universe
+
+[Русский](CONTRIBUTING.md) · **English**
+
+Bug reports, playtests on other saves, translations and code changes are welcome. Small fixes can go straight to a pull request. For a new mechanic or save-format change, discuss the intended player experience in an [issue](https://github.com/SeniorSlon/SporeUniverse/issues) first.
+
+## Report a bug
+
+Include the mod version, game edition, operating system, launcher and other active mods. Describe the starting state, steps, expected outcome and observed result. For Steve, tell us whether this was a first or repeat visit, which answer you chose and what happened after reloading the slot. A screenshot or short clip of the first unexpected result helps. Check media and logs for personal information before posting.
+
+## Build and playtest
+
+1. Fork the project and create a branch. Install Git, Python 3, Visual Studio 2022 with the v143 x86 C++ tools, Windows SDK and Spore ModAPI Launcher Kit.
+2. From the root, run `.\check.cmd`. It creates a local linter environment and runs Ruff, Cppcheck, MSVC analysis, C++ tests and Python packaging and version checks.
+3. Run `.\build.cmd`. After it succeeds, run `python package.py`, install `build/LivingPlanet.sporemod` with Easy Installer and start Galactic Adventures through ModAPI Launcher. Set `SPORE_LAUNCHER` if your Launcher Kit is installed outside its default location.
+
+## Match tests to your change
+
+| Change | What to exercise |
+|---|---|
+| Game logic | Extend the closest suite under `tests/`. Include the successful path and a relevant early exit. |
+| Stage transition, editor or save | Use a copy of a campaign. Exercise the action, cancel, re-enter and reload the same slot. |
+| Installer | Build the package and run `python tools/check_release.py --package build/LivingPlanet.sporemod`. |
+| UI or translation | Check both player guides against the actual in-game labels. Follow the [UI style guide](SPORE_UI_STYLE_GUIDE.md) for interface changes. |
+
+Maintainers run the Steve E2E with a private Segeld fixture. If you do not have it, describe what you tested on your own disposable slot and identify the remaining maintainer check. [Local E2E setup and commands, in Russian](docs/releases.md)
+
+## Submit a pull request
+
+Give an example of the original issue, the outcome after your change, the commands you ran and what you observed in-game. Update both player guides when changing controls, mechanics, installation or saves. Add a note under “Не выпущено” (Unreleased) in the changelog. Keep personal saves, diagnostic DLLs and test output out of the change.
+
+Maintainers review the final diff and select the SemVer release number. SeniorSlon Publisher publishes the public snapshot and release. [Release process](docs/releases.md) · [License](LICENSE)

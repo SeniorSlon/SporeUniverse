@@ -22,6 +22,18 @@ int main(){
     assert(native_solar::answerSteve(conversation,true,false,false,false)==SteveAnswer::Stay);
     assert(native_solar::answerSteve(conversation,true,false,false,false)==SteveAnswer::Accept);
     assert(native_solar::answerSteve(conversation,false,false,false,true)==SteveAnswer::Refuse);
+    conversation=StevePage::Choice;
+    assert(native_solar::answerSteve(conversation,false,false,true,false)==SteveAnswer::Stay);
+    assert(conversation==StevePage::Body);
+    assert(native_solar::answerSteve(conversation,true,false,false,false)==SteveAnswer::Stay);
+    assert(conversation==StevePage::Choice);
+    for(auto page:{StevePage::Arrival,StevePage::Offer,StevePage::Choice,StevePage::Worlds,StevePage::Body}){
+        auto current=page;
+        assert(native_solar::answerSteve(current,false,false,false,false)==SteveAnswer::Stay);
+        assert(current==page);
+        assert(native_solar::answerSteve(current,true,false,false,true)==SteveAnswer::Refuse);
+        assert(current==page);
+    }
     using namespace galaxy_stage;
     assert(navigation(View::System,true,true,true)==Destination::Surface);
     assert(navigation(View::System,true,false,true)==Destination::None);

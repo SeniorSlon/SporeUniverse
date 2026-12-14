@@ -1,0 +1,328 @@
+"""Local Steve encounter regression on a private Segeld fixture (Windows)."""
+import argparse
+from contextlib import ExitStack, contextmanager
+import ctypes
+from pathlib import Path
+import os
+import msvcrt
+import shutil
+import subprocess
+import time
+
+from PIL import Image, ImageChops, ImageStat
+from first_season_e2e import Driver
+
+ROOT = Path(__file__).resolve().parents[1]
+ATLAS = Path(os.environ["LOCALAPPDATA"]) / "SporeLivingPlanet"
+PROFILE = Path(os.environ["APPDATA"]) / "Spore"
+KIT = Path(os.environ.get("SPORE_LAUNCHER", Path(os.environ["ProgramData"]) / "SPORE ModAPI Launcher Kit"))
+
+
+def wait(label, observe, timeout=35):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        result = observe()
+        if result:
+            return result
+        time.sleep(.35)
+    raise TimeoutError(label)
+
+
+def running():
+    rows = subprocess.check_output(["tasklist", "/fi", "IMAGENAME eq SporeApp.exe", "/fo", "csv", "/nh"])
+    return b'"SporeApp.exe"' in rows
+
+
+@contextmanager
+def substitute(path, source, archive):
+    backup = path.with_name(path.name + ".before-universe-e2e")
+    if backup.exists():
+        raise RuntimeError(f"Interrupted run: restore {backup} before starting")
+    existed = path.exists()
+    if existed:
+        path.rename(backup)
+    try:
+        if source is None:
+            path.mkdir()
+        elif source.is_dir():
+            shutil.copytree(source, path)
+        else:
+            shutil.copyfile(source, path)
+        yield
+    finally:
+        if running():
+            raise RuntimeError(f"Game still running. Backup retained at {backup}")
+        if path.exists():
+            shutil.move(str(path), archive)
+        if existed:
+            backup.rename(path)
+
+
+class Run:
+    def __init__(self, output, fixture):
+        self.output = output
+        self.fixture = fixture
+        self.canvas = None
+        self.log = ATLAS / "core-state.log"
+
+    def start(self):
+        if running():
+            raise RuntimeError("Close the running game before this isolated playtest")
+        if self.log.exists():
+            number = len(list(self.output.glob("session-*.log"))) + 1
+            shutil.move(self.log, self.output / f"session-{number}.log")
+        subprocess.Popen([str(KIT / "Spore ModAPI Launcher.exe"),
+                          f"-userDataDir:{self.output / 'creations'}/", "-w"], cwd=KIT)
+        d = Driver(None, ATLAS, time.monotonic() + 600)
+        _, d.hwnd, d.pid = wait("Spore window", d.candidates, 90)[0]
+        self.canvas = d
+        ctypes.windll.user32.ShowWindow(d.hwnd, 9)
+        print("Waiting for fixture slot", flush=True)
+        self.load()
+
+    def stop(self):
+        if self.canvas and running():
+            self.canvas.check_target()
+            subprocess.run(["taskkill", "/pid", str(self.canvas.pid), "/f"], check=True)
+            wait("Spore exit", lambda: not running())
+        self.canvas = None
+
+    def shot(self):
+        return self.canvas.image().resize((960, 540))
+
+    def click(self, x, y):
+        rect = ctypes.wintypes.RECT()
+        ctypes.windll.user32.GetClientRect(self.canvas.hwnd, ctypes.byref(rect))
+        px, py = round(x * rect.right / 960), round(y * rect.bottom / 540)
+        pt = ctypes.wintypes.POINT(px, py)
+        ctypes.windll.user32.ClientToScreen(self.canvas.hwnd, ctypes.byref(pt))
+        ctypes.windll.user32.SetCursorPos(pt.x, pt.y)
+        time.sleep(.12)
+        self.canvas.click_point(px, py)
+
+    def load(self):
+        def menu():
+            if self.log.exists() and self.log.stat().st_size:
+                return True
+            im = self.shot()
+            red, green, _ = im.getpixel((658, 158))
+            if red > 130 and green < 105:
+                self.click(658, 158)
+                time.sleep(.6)
+                self.click(590, 291)
+            elif im.getpixel((46, 64))[0] > 160 and im.getpixel((46, 64))[2] < 120:
+                self.click(747, 257)
+                time.sleep(1.5)
+            else:
+                r, g, b = im.getpixel((584, 270))
+                if r < 135 and g > 155 and b > 170:
+                    self.click(585, 270)
+                    time.sleep(1)
+            return False
+        wait("load private fixture slot", menu, 100)
+
+    def space_ready(self):
+        def hud():
+            image = self.shot()
+            return all(image.getpixel(point)[2] > 100 for point in [(10, 528), (38, 530), (950, 530)])
+        wait("stock Space flight controls", hud)
+
+    def state(self):
+        if self.log.exists():
+            rows = self.log.read_text().splitlines()
+            if rows and len(rows[-1].split()) == 7:
+                return rows[-1].split()
+        return [""] * 7
+
+    def until(self, label, predicate, timeout=35):
+        print(label, flush=True)
+        return wait(label, lambda: predicate(self.state()), timeout)
+
+    def command(self, name):
+        print(name, self.state(), flush=True)
+        tmp = ATLAS / "core-command.tmp"
+        tmp.write_text(name)
+        tmp.rename(ATLAS / "core-command")
+        wait(name, lambda: not (ATLAS / "core-command").exists())
+
+    def enter(self):
+        def zoom():
+            if self.state()[:2] == ["system", "1"]:
+                return True
+            hwnd = self.canvas.hwnd
+            user = ctypes.windll.user32
+            # Windows grants foreground activation to the thread handling the
+            # last input. Attach briefly to the foreground queue for this step.
+            foreground = user.GetWindowThreadProcessId(user.GetForegroundWindow(), None)
+            current = ctypes.windll.kernel32.GetCurrentThreadId()
+            attached = foreground != current and user.AttachThreadInput(current, foreground, True)
+            try:
+                user.ShowWindow(hwnd, 9)
+                user.BringWindowToTop(hwnd)
+                user.SetForegroundWindow(hwnd)
+            finally:
+                if attached:
+                    user.AttachThreadInput(current, foreground, False)
+            owner = ctypes.wintypes.DWORD()
+            user.GetWindowThreadProcessId(user.GetForegroundWindow(), ctypes.byref(owner))
+            self.click(480, 270)
+            if owner.value == self.canvas.pid:
+                for _ in range(8):
+                    user.mouse_event(0x800, 0, 0, 120, 0)
+                    time.sleep(.1)
+            else:
+                # Route to Spore explicitly when Windows retains another foreground window.
+                self.command("zoom")
+            return False
+        wait("enter core system", zoom)
+
+    def stars(self, name):
+        target = ATLAS / "stars.tsv"
+        target.unlink(missing_ok=True)
+        self.command("stars")
+        wait("complete star snapshot", target.exists)
+        snapshot = self.output / name
+        shutil.copyfile(target, snapshot)
+        rows = snapshot.read_text().splitlines()
+        assert len(rows) > 1000 and len({r.split()[0] for r in rows}) == len(rows)
+        return set(rows)
+
+    def run(self):
+        self.start()
+        self.until("Space map", lambda s: s[0] == "map")
+        self.space_ready()
+        home = self.state()[5]
+        assert self.state()[6] == "-1", "fixture must precede Steve's reward"
+        before = self.stars("before.tsv")
+        self.command("approach")
+        self.until("core coordinates", lambda s: s[:2] == ["map", "1"])
+        self.enter()
+        self.command("leave")
+        self.until("early exit", lambda s: s[:5] == ["map", "1", "0", "0", "0"])
+        time.sleep(2)
+        assert self.state()[3:5] == ["0", "0"], "premature invitation"
+        self.enter()
+        self.click(480, 270)
+        self.until("stock cinematic", lambda s: s[2] == "1" and s[3] == "0")
+
+        def finish_movie():
+            if self.state()[3] == "1":
+                return True
+            im = self.shot()
+            arrow = (im.getpixel((x, y)) for x in range(937, 953) for y in range(517, 531))
+            if sum(b > 80 and g > 65 and b > r * 1.25 for r, g, b in arrow) > 45:
+                self.click(945, 524)
+            return False
+        wait("stock encounter and first invitation", finish_movie, 320)
+        self.canvas.tap("3")
+        self.until("decline", lambda s: s[3:5] == ["0", "0"])
+        self.until("Steve awarded usable Staff of Life", lambda s: s[6] and int(s[6]) > 0)
+        def flight_controls():
+            im = self.shot()
+            if self.state()[2] == "0" and im.getpixel((38, 530))[2] > 100:
+                return True
+            # Stock tutorials can appear after the invitation. Their green
+            # check accepts input only once the caption has finished opening.
+            r, g, b = im.getpixel((945, 524))
+            if g > 60 and g > r * 1.3 and g > b:
+                self.click(945, 524)
+            return False
+        wait("flight controls after stock captions", flight_controls, 70)
+        self.click(10, 528)
+
+        def saved():
+            im = self.shot()
+            r, g, b = im.getpixel((610, 304))
+            if g > 70 and g > r * 1.4 and g > b * 1.1:
+                return True
+            self.click(440, 312)
+            return False
+        wait("native save acknowledgement", saved)
+        self.click(610, 304)
+        self.stop()
+        self.start()
+        self.until("saved campaign and Staff of Life", lambda s: s[:2] == ["map", "1"] and s[5] == home and int(s[6]) > 0)
+        self.space_ready()
+        self.enter()
+        self.until("repeat invitation inside core", lambda s: s[:5] == ["system", "1", "0", "1", "0"])
+        for _ in range(3):
+            self.canvas.tap("ENTER")
+        self.until("Universe stage", lambda s: s[4] == "1" and s[5] == home)
+        time.sleep(1)
+        self.click(870, 471)
+        wait("atlas checkpoint", lambda: (ATLAS / f"galaxy-stage-{home}.sav").exists())
+        self.click(873, 32)
+        time.sleep(.6)
+        self.click(480, 268)
+        launch = ATLAS / "native-solar-launch.tsv"
+        wait("return to menu", lambda: launch.exists() and "native-return-complete" in launch.read_text())
+        self.stop()
+        self.start()
+        self.until("reload Universe", lambda s: s[4] == "1" and s[5] == home)
+        after = self.stars("reloaded.tsv")
+        assert before == after, "star IDs, coordinates or types changed"
+        history = self.fixture / "history.png"
+        ref = Image.open(history).convert("RGB")
+        def open_history():
+            im = self.shot()
+            box = (65, 225, 353, 355)
+            delta = ImageChops.difference(im.crop(box), ref.crop(box))
+            if max(ImageStat.Stat(delta).mean) < 8:
+                im.save(self.output / "history.png")
+                return True
+            self.click(873, 32)
+            time.sleep(.5)
+            self.click(480, 226)
+            time.sleep(1)
+            return False
+        wait("native history including old Space events and ascension", open_history)
+        print(f"Passed for campaign {home}, {len(before)} stars")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("fixture", type=Path)
+    args = parser.parse_args()
+    fixture = args.fixture.resolve()
+    for item in ["Spore/Games/Game0/Segeld.spo", "history.png"]:
+        if not (fixture / item).is_file():
+            parser.error(f"Missing private fixture file: {item}")
+    if running():
+        parser.error("Close Spore before starting")
+    if not __debug__:
+        parser.error("Run with Python assertions enabled")
+    (ROOT / "build").mkdir(exist_ok=True)
+    with (ROOT / "build/core-e2e.lock").open("a+b") as lock:
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        execute(fixture)
+
+
+def execute(fixture):
+    subprocess.run(["cmd", "/c", "build.cmd", "core-e2e"], cwd=ROOT, check=True)
+    if running():
+        raise RuntimeError("Close Spore before switching test profiles")
+    output = ROOT / "build/core-e2e" / time.strftime("%Y%m%d-%H%M%S")
+    output.mkdir(parents=True)
+    (output / "creations").mkdir()
+    run = Run(output, fixture)
+    with ExitStack() as stack:
+        for path, source in [(PROFILE, fixture / "Spore"), (ATLAS, None),
+                             (KIT / "mLibs/LivingPlanet.dll", ROOT / "build/LivingPlanet-core-e2e.dll")]:
+            stack.enter_context(substitute(path, source, output / path.name))
+        (ATLAS / "e2e.flag").touch()
+        try:
+            run.run()
+        except Exception:
+            if run.canvas:
+                try:
+                    run.shot().save(output / "failure.png")
+                except Exception as error:
+                    print(f"Screenshot unavailable: {error}")
+            raise
+        finally:
+            run.stop()
+
+
+if __name__ == "__main__":
+    main()

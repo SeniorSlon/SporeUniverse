@@ -1,3 +1,6 @@
+#ifdef SPORE_CORE_PLAYTEST
+#include <Spore/Simulator/SubSystem/ToolManager.h>
+#endif
 #include "native_solar.h"
 #include "native_galaxy.h"
 #include "native_solar_entry.h"
@@ -21,6 +24,8 @@
 #include <Spore/Simulator/SubSystem/GameTimeManager.h>
 #include <Spore/Simulator/cMissionManager.h>
 #include <Spore/Simulator/cSimulatorSpaceGame.h>
+#include <Spore/Simulator/cPlayerInventory.h>
+#include <Spore/Simulator/cSpaceToolData.h>
 #include <Spore/Simulator/cSimPlanetHighLOD.h>
 #include <Spore/ModAPI.h>
 #include <Spore/Simulator/SpaceInputStrategy.h>
@@ -1422,6 +1427,18 @@ LaunchView currentLaunchView(uint32_t mode,bool galleryReady){
 }
 }
 
+// Spore grants these tools at the end of the first Galactic Core encounter.
+static bool hasCoreReward(){
+    auto* inventory=SimulatorSpaceGame.mpPlayerInventory.get();
+    if(!inventory)return false;
+    for(size_t i=0;i<inventory->GetItemCount();++i){
+        auto* item=inventory->GetItem(i);
+        if(item && item->GetType()==Simulator::cSpaceToolData::TYPE &&
+           static_cast<Simulator::cSpaceToolData*>(item)->mMeaningOfLifeRewardCount>0)return true;
+    }
+    return false;
+}
+
 void init(const std::filesystem::path& directory){
     setSurfaceCameraGuard(true);
     GameModeManager.GetCameraManager()->PutCamera(cameraId,new FollowCamera(),u"LivingPlanetSolarFollow");
@@ -1572,8 +1589,15 @@ static void returnToGalaxy(bool saveCampaign=false){
 void atlasQuit(bool saveCampaign){returnToGalaxy(saveCampaign);}
 bool atlasQuitPending(){return returnStarted!=0;}
 
+#ifdef SPORE_CORE_PLAYTEST
+#include "../tests/core_probe.inl"
+#endif
+
 void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool galleryReady,
             const std::filesystem::path& trace){
+#ifdef SPORE_CORE_PLAYTEST
+    observeCore(trace.parent_path(),mode);
+#endif
     if(tracePath!=trace)tracePath=trace;
     if(updateCrossing(pressed[VK_ESCAPE]))return;
     if(returnStarted){
@@ -1603,11 +1627,11 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
     // Keep the stock encounter in control until its cinematic ends or it returns
     // the ship to the map. Bind the pending invitation to this campaign.
     static std::optional<uint32_t> visitHome;
-    static bool insideCore=false, awaitingOffer=false, sawFilm=false, campaignOffer=false;
+    static bool insideCore=false, awaitingOffer=false, sawFilm=false, metSteve=false, campaignOffer=false;
     const auto* home=mode==kGameSpace?Simulator::GetPlayerHomePlanet():nullptr;
     if(!home || visitHome!=home->mKey.internalValue){
         if(campaignOffer)cancelStageLaunch();
-        insideCore=awaitingOffer=sawFilm=campaignOffer=false;
+        insideCore=awaitingOffer=sawFilm=metSteve=campaignOffer=false;
         visitHome.reset();
         if(home)visitHome=home->mKey.internalValue;
     }
@@ -1615,12 +1639,19 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
         const auto context=Simulator::GetCurrentContext();
         const auto* record=Simulator::GetActiveStarRecord();
         const bool atCore=context==SpaceContext::SolarSystem && record && record->mType==Simulator::StarType::GalacticCore;
-        if(atCore && !insideCore){awaitingOffer=true;sawFilm=false;}
+        if(atCore && !insideCore){
+            awaitingOffer=true;
+            sawFilm=false;
+            metSteve=metSteve || hasCoreReward();
+        }
         insideCore=atCore;
         if(awaitingOffer){
             const bool film=native_menu::solarOpeningCinematic();
             sawFilm|=film;
-            if(!film && (context==SpaceContext::Galaxy || (context==SpaceContext::SolarSystem && (sawFilm || !atCore)))){
+            if(!atCore && !sawFilm)awaitingOffer=false;
+            if(awaitingOffer && !film && (sawFilm || metSteve) &&
+               (context==SpaceContext::Galaxy || context==SpaceContext::SolarSystem)){
+                metSteve=true;
                 awaitingOffer=false;
                 campaignOffer=true;
                 opening.begin();
