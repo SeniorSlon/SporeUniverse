@@ -1,4 +1,4 @@
-"""Local Steve encounter regression on a private Segeld fixture (Windows)."""
+"""Local Steve encounter regression on the Segeld fixture (Windows)."""
 import argparse
 from contextlib import ExitStack, contextmanager
 import ctypes
@@ -108,6 +108,11 @@ class Run:
             if self.log.exists() and self.log.stat().st_size:
                 return True
             im = self.shot()
+            # A fresh offline profile opens the optional account registration form.
+            red, green, blue = im.getpixel((771, 87))
+            if red > 170 and max(green, blue) < 120 and im.getpixel((472, 96))[2] > 150:
+                self.click(771, 87)
+                return False
             red, green, _ = im.getpixel((658, 158))
             if red > 130 and green < 105:
                 if not checked_shortcuts:
@@ -119,7 +124,8 @@ class Run:
                 self.click(658, 158)
                 time.sleep(.6)
                 self.click(590, 291)
-            elif im.getpixel((46, 64))[0] > 160 and im.getpixel((46, 64))[2] < 120:
+            elif any(im.getpixel(point)[0] > 160 and im.getpixel(point)[2] < 120
+                     for point in [(46, 64), (75, 104)]):
                 self.click(747, 257)
                 time.sleep(1.5)
             else:
@@ -128,7 +134,7 @@ class Run:
                     self.click(585, 270)
                     time.sleep(1)
             return False
-        wait("load private fixture slot", menu, 100)
+        wait("load Segeld fixture slot", menu, 180)
 
     def space_ready(self):
         def hud():
@@ -290,12 +296,12 @@ class Run:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("fixture", type=Path)
+    parser.add_argument("fixture", nargs="?", type=Path, default=ROOT / "tests/fixtures/segeld")
     args = parser.parse_args()
     fixture = args.fixture.resolve()
     for item in ["Spore/Games/Game0/Segeld.spo", "history.png"]:
         if not (fixture / item).is_file():
-            parser.error(f"Missing private fixture file: {item}")
+            parser.error(f"Missing fixture file: {item}")
     if running():
         parser.error("Close Spore before starting")
     if not __debug__:

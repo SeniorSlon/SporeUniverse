@@ -23,7 +23,7 @@ Include the mod version, game edition, operating system, launcher and other acti
 | Installer | Build the package and run `python tools/check_release.py --package build/LivingPlanet.sporemod`. |
 | UI or translation | Check both player guides against the actual in-game labels. Follow the [UI style guide](SPORE_UI_STYLE_GUIDE.md) for interface changes. |
 
-Maintainers run the Steve E2E with a private Segeld fixture. If you do not have it, describe what you tested on your own disposable slot and identify the remaining maintainer check. [Local E2E setup and commands, in Russian](docs/releases.md)
+The [Segeld test slot](tests/fixtures/segeld) starts in Space before the first encounter with Steve. Close Spore, then run `python tests/core_campaign_e2e.py` from the repository root. The runner plays on a copy and restores your profile when done. [Setup, coverage and recovery](docs/releases.md)
 
 ## Submit a pull request
 
