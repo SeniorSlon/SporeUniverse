@@ -65,7 +65,7 @@
 
 На Windows установите Visual Studio 2022 с инструментами C++ x86 (v143) и Windows SDK, Git, Python 3 и Spore ModAPI Launcher Kit. Выполните `build.cmd`, затем `python package.py`. Установщик появится в `build/LivingPlanet.sporemod`.
 
-[Документация проекта](https://github.com/SeniorSlon/SporeUniverse/blob/main/docs/README.md) · [Управление архивной кампанией](https://github.com/SeniorSlon/SporeUniverse/blob/main/docs/legacy-campaign.md)
+[Документация проекта](https://github.com/SeniorSlon/SporeUniverse/blob/main/docs/README.md)
 
 ## Лицензия
 
