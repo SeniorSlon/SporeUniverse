@@ -65,20 +65,49 @@ class Run:
         self.canvas = None
         self.log = ATLAS / "core-state.log"
 
+    def focus(self):
+        hwnd = self.canvas.hwnd
+        user = ctypes.windll.user32
+        foreground = user.GetWindowThreadProcessId(user.GetForegroundWindow(), None)
+        current = ctypes.windll.kernel32.GetCurrentThreadId()
+        attached = foreground != current and user.AttachThreadInput(current, foreground, True)
+        try:
+            user.ShowWindow(hwnd, 9)
+            user.BringWindowToTop(hwnd)
+            user.SetForegroundWindow(hwnd)
+        finally:
+            if attached:
+                user.AttachThreadInput(current, foreground, False)
+        owner = ctypes.wintypes.DWORD()
+        user.GetWindowThreadProcessId(user.GetForegroundWindow(), ctypes.byref(owner))
+        return owner.value == self.canvas.pid
+
     def start(self):
         if running():
             raise RuntimeError("Close the running game before this isolated playtest")
         if self.log.exists():
             number = len(list(self.output.glob("session-*.log"))) + 1
             shutil.move(self.log, self.output / f"session-{number}.log")
+        for attempt in range(2):
+            self.launch()
+            try:
+                self.load()
+                return
+            except TimeoutError:
+                if attempt or self.log.exists():
+                    raise
+                self.shot().save(self.output / "slot-load-timeout.png")
+                print("Slot did not open. Restarting the isolated game once.", flush=True)
+                self.stop()
+
+    def launch(self):
         subprocess.Popen([str(KIT / "Spore ModAPI Launcher.exe"),
                           f"-userDataDir:{self.output / 'creations'}/", "-w"], cwd=KIT)
         d = Driver(None, ATLAS, time.monotonic() + 600)
         _, d.hwnd, d.pid = wait("Spore window", d.candidates, 90)[0]
         self.canvas = d
-        ctypes.windll.user32.ShowWindow(d.hwnd, 9)
+        self.focus()
         print("Waiting for fixture slot", flush=True)
-        self.load()
 
     def stop(self):
         if self.canvas and running():
@@ -114,7 +143,7 @@ class Run:
                 self.click(771, 87)
                 return False
             red, green, _ = im.getpixel((658, 158))
-            if red > 130 and green < 105:
+            if red > 130 and green < 105 and im.getpixel((590, 291))[1] > 90:
                 if not checked_shortcuts:
                     self.canvas.tap("F8")
                     self.canvas.tap("F9")
@@ -129,10 +158,12 @@ class Run:
                 self.click(747, 257)
                 time.sleep(1.5)
             else:
-                r, g, b = im.getpixel((584, 270))
-                if r < 135 and g > 155 and b > 170:
-                    self.click(585, 270)
-                    time.sleep(1)
+                for x in (585, 650):
+                    r, g, b = im.getpixel((x, 270))
+                    if r < 135 and g > 155 and b > 170:
+                        self.click(x, 270)
+                        time.sleep(1)
+                        break
             return False
         wait("load Segeld fixture slot", menu, 180)
 
@@ -164,24 +195,12 @@ class Run:
         def zoom():
             if self.state()[:2] == ["system", "1"]:
                 return True
-            hwnd = self.canvas.hwnd
             user = ctypes.windll.user32
             # Windows grants foreground activation to the thread handling the
             # last input. Attach briefly to the foreground queue for this step.
-            foreground = user.GetWindowThreadProcessId(user.GetForegroundWindow(), None)
-            current = ctypes.windll.kernel32.GetCurrentThreadId()
-            attached = foreground != current and user.AttachThreadInput(current, foreground, True)
-            try:
-                user.ShowWindow(hwnd, 9)
-                user.BringWindowToTop(hwnd)
-                user.SetForegroundWindow(hwnd)
-            finally:
-                if attached:
-                    user.AttachThreadInput(current, foreground, False)
-            owner = ctypes.wintypes.DWORD()
-            user.GetWindowThreadProcessId(user.GetForegroundWindow(), ctypes.byref(owner))
+            focused = self.focus()
             self.click(480, 270)
-            if owner.value == self.canvas.pid:
+            if focused:
                 for _ in range(8):
                     user.mouse_event(0x800, 0, 0, 120, 0)
                     time.sleep(.1)
@@ -272,6 +291,9 @@ class Run:
         launch = ATLAS / "native-solar-launch.tsv"
         wait("return to menu", lambda: launch.exists() and "native-return-complete" in launch.read_text())
         self.stop()
+        self.verify_reload(home, before)
+
+    def verify_reload(self, home, before):
         self.start()
         self.until("reload Universe", lambda s: s[4] == "1" and s[5] == home)
         after = self.stars("reloaded.tsv")
@@ -297,6 +319,8 @@ class Run:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture", nargs="?", type=Path, default=ROOT / "tests/fixtures/segeld")
+    parser.add_argument("--replay-reload", type=Path, metavar="RUN",
+                        help="Check only the final reload using a copy of an archived run and its diagnostic DLL")
     args = parser.parse_args()
     fixture = args.fixture.resolve()
     for item in ["Spore/Games/Game0/Segeld.spo", "history.png"]:
@@ -310,24 +334,42 @@ def main():
     with (ROOT / "build/core-e2e.lock").open("a+b") as lock:
         lock.seek(0)
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        execute(fixture)
+        execute(fixture, args.replay_reload)
 
 
-def execute(fixture):
-    subprocess.run(["cmd", "/c", "build.cmd", "core-e2e"], cwd=ROOT, check=True)
+def execute(fixture, replay=None):
+    profile = fixture / "Spore"
+    atlas = None
+    dll = ROOT / "build/LivingPlanet-core-e2e.dll"
+    if replay is None:
+        subprocess.run(["cmd", "/c", "build.cmd", "core-e2e"], cwd=ROOT, check=True)
+    else:
+        profile, atlas, dll = replay / "Spore", replay / "SporeLivingPlanet", replay / "LivingPlanet.dll"
+        before = set((replay / "before.tsv").read_text().splitlines())
+        first = (replay / "session-1.log").read_text().splitlines()[0].split()
+        home = first[5]
+        if (len(before) <= 1000 or not home.isdecimal() or not (atlas / f"galaxy-stage-{home}.sav").is_file()
+                or not (profile / "Games/Game0/Segeld.spo").is_file() or not dll.is_file()):
+            raise ValueError("Replay requires an archived Segeld run that reached the Universe checkpoint")
     if running():
         raise RuntimeError("Close Spore before switching test profiles")
     output = ROOT / "build/core-e2e" / time.strftime("%Y%m%d-%H%M%S")
     output.mkdir(parents=True)
-    (output / "creations").mkdir()
+    if replay is None:
+        (output / "creations").mkdir()
+    else:
+        shutil.copytree(replay / "creations", output / "creations")
     run = Run(output, fixture)
     with ExitStack() as stack:
-        for path, source in [(PROFILE, fixture / "Spore"), (ATLAS, None),
-                             (KIT / "mLibs/LivingPlanet.dll", ROOT / "build/LivingPlanet-core-e2e.dll")]:
+        for path, source in [(PROFILE, profile), (ATLAS, atlas),
+                             (KIT / "mLibs/LivingPlanet.dll", dll)]:
             stack.enter_context(substitute(path, source, output / path.name))
         (ATLAS / "e2e.flag").touch()
         try:
-            run.run()
+            if replay is None:
+                run.run()
+            else:
+                run.verify_reload(home, before)
         except Exception:
             if run.canvas:
                 try:
