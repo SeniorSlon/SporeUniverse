@@ -1,0 +1,200 @@
+#pragma once
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <tuple>
+#include <string_view>
+#include "galaxy_evolution.h"
+
+namespace galaxy_stage {
+inline constexpr std::string_view atlasMagic="GALAXY";
+enum class AtlasSchema : unsigned {
+    Invalid, Worlds, Lineages, Galaxies, Ecosystems, StaffOfLife, Sectors, PlayerFounders, EditedBranches, Habitats,
+    Settlements, DestroyedWorlds, CreatedWorlds, FoodWebs, WildlifeRoster, WildlifeIndividuals, ObservedEvents, PlayerHerd
+};
+inline constexpr auto currentAtlasSchema=AtlasSchema::PlayerHerd;
+inline AtlasSchema readAtlasSchema(std::string_view header){
+    if(header.substr(0,atlasMagic.size())!=atlasMagic)return AtlasSchema::Invalid;
+    header.remove_prefix(atlasMagic.size());
+    if(header.empty() || header.front()=='0')return AtlasSchema::Invalid;
+    unsigned version=0;
+    const auto end=header.data()+header.size();
+    const auto result=std::from_chars(header.data(),end,version);
+    if(result.ec!=std::errc{} || result.ptr!=end || version>unsigned(currentAtlasSchema))
+        return AtlasSchema::Invalid;
+    return AtlasSchema(version);
+}
+constexpr uint32_t mixSeed(uint32_t seed){
+    seed^=seed>>16;
+    seed*=0x7feb352du;
+    seed^=seed>>15;
+    return seed;
+}
+constexpr unsigned generatedGalaxyCount(uint32_t seed){return 5u+mixSeed(seed)%4u;}
+inline constexpr float universeTravel=16000.f,sectorSpan=1.6f;
+struct Sector {
+    int x=0,y=0;
+    constexpr bool operator<(Sector other)const{return std::tie(x,y)<std::tie(other.x,other.y);}
+    constexpr bool origin()const{return x==0 && y==0;}
+};
+inline Sector sectorAt(float x,float y){
+    return {int(std::floor(x/sectorSpan+.5f)),int(std::floor(y/sectorSpan+.5f))};
+}
+constexpr uint32_t sectorSeed(uint32_t seed,Sector sector){
+    return mixSeed(seed ^ (uint32_t(sector.x)*0x9e3779b9u) ^ (uint32_t(sector.y)*0x85ebca6bu));
+}
+constexpr unsigned sectorGalaxyCount(uint32_t seed,Sector sector){
+    return sector.origin()?generatedGalaxyCount(seed):2u+sectorSeed(seed,sector)%3u;
+}
+struct GalaxyPlace {float x,y,depth,radius,angle,flatten; uint32_t tint;};
+constexpr float galaxyParallax(float depth){return 1.f/(1.f+.54f*depth);}
+inline GalaxyPlace galaxyPlace(uint32_t seed,Sector sector,unsigned index){
+    const auto cluster=sectorSeed(seed,sector);
+    auto variation=mixSeed(cluster+(index+1u)*0x27d4eb2du);
+    const auto next=[&](){
+        variation=1664525u*variation+1013904223u;
+        return float(variation>>8)/16777216.f;
+    };
+    const float phase=float(cluster>>8)*(6.2831853f/16777216.f);
+    const float orbit=phase+2.39996323f*float(index)+(next()-.5f)*.25f;
+    const float distance=.36f+.24f*next();
+    const float depth=.12f+1.20f*next();
+    const float radius=.20f+.13f*next();
+    const float angle=6.2831853f*next();
+    const float flatten=.28f+.52f*next();
+    constexpr uint32_t tints[]{0xffd9f4u,0xffe9aeu,0xbbf2ffu,0xdecaffu,0xffa9bdu,0xe5efffu};
+    return {sector.x*sectorSpan+distance*std::cos(orbit),sector.y*sectorSpan+.79f*distance*std::sin(orbit),
+        depth,radius,angle,flatten,tints[variation%6]};
+}
+struct MapPoint { float x,y; };
+struct MapCamera {
+    static constexpr float minimumZoom=.65f,maximumZoom=6.f;
+    float x=0.f,y=0.f,zoom=1.f;
+    constexpr MapCamera()=default;
+    explicit constexpr MapCamera(float travel):travel(travel){}
+    constexpr MapPoint project(float px,float py)const{return {(px-x)*zoom,(py-y)*zoom};}
+    constexpr void move(float dx,float dy){
+        x=std::clamp(x-dx/zoom,-travel,travel);
+        y=std::clamp(y-dy/zoom,-travel,travel);
+    }
+    constexpr void zoomAt(float px,float py,float factor){
+        const float next=std::clamp(zoom*factor,minimumZoom,maximumZoom);
+        move(-px*(1.f-zoom/next),-py*(1.f-zoom/next));
+        zoom=next;
+    }
+private:
+    float travel=2.f;
+};
+enum class View { System, Surface, Galaxy };
+enum class EscapeAction { None, OpenMenu, CloseMenu, Back };
+constexpr EscapeAction escapeAction(bool busy,bool overlayOpen,bool universe){
+    if(busy)return EscapeAction::None;
+    if(overlayOpen)return EscapeAction::CloseMenu;
+    return universe?EscapeAction::OpenMenu:EscapeAction::Back;
+}
+enum class Destination { None, Surface, System, Galaxy };
+enum class LandingOverview { Pending, Ready };
+enum class LandingResult { Waiting, Preparing, Arrived, WrongWorld, TimedOut, OverviewUnavailable };
+constexpr LandingResult landingResult(uint32_t target,uint32_t surface,bool expired,LandingOverview overview){
+    if(!surface)return expired?LandingResult::TimedOut:LandingResult::Waiting;
+    if(surface!=target)return LandingResult::WrongWorld;
+    if(overview==LandingOverview::Ready)return LandingResult::Arrived;
+    return expired?LandingResult::OverviewUnavailable:LandingResult::Preparing;
+}
+
+constexpr Destination navigation(View from,bool approach,bool target,bool life){
+    if(approach)return from==View::System && target && life?Destination::Surface:Destination::None;
+    return from==View::System?Destination::Galaxy:Destination::System;
+}
+constexpr unsigned visibleAnimals(unsigned population){return std::min(population,5u);}
+constexpr float systemCameraDistance(float extent,float zoom){
+    return std::max(1.f,extent)*std::max(1.65f,2.75f*zoom);
+}
+enum class StaffPhase { Preparing, Applying, Interrupted };
+constexpr StaffPhase staffPhase(uint32_t target,uint32_t surface,uint64_t now,uint64_t applyAt){
+    if(!surface || surface!=target)return StaffPhase::Interrupted;
+    return now>=applyAt?StaffPhase::Applying:StaffPhase::Preparing;
+}
+constexpr unsigned staffProgress(uint64_t now,uint64_t start,uint64_t finish){
+    if(now>=finish || finish<=start)return 100u;
+    return now<=start?0u:unsigned(100.0*double(now-start)/double(finish-start));
+}
+enum class CityLanding { Surface, City, Unavailable };
+constexpr CityLanding cityLanding(bool hasCity,bool wantsCity,bool profileReady){
+    if(!hasCity && !wantsCity)return CityLanding::Surface;
+    if(profileReady)return CityLanding::City;
+    return hasCity?CityLanding::Unavailable:CityLanding::Surface;
+}
+struct SettlementRefresh {
+    uint32_t planet;
+    galaxy_evolution::Stage stage;
+};
+constexpr bool needsSettlementRefresh(SettlementRefresh target,uint32_t surface,std::optional<SettlementRefresh> attempted){
+    return surface && surface==target.planet &&
+        (!attempted || attempted->planet!=target.planet || attempted->stage!=target.stage);
+}
+constexpr bool canResumeSettlementRefresh(SettlementRefresh requested,SettlementRefresh current){
+    return requested.planet==current.planet && current.stage>=requested.stage;
+}
+enum class SettlementBuild { SaveRejected, Unavailable, Built };
+template<class Save,class Build>
+SettlementBuild buildAtlasSettlement(bool& owned,Save save,Build build){
+    if(!owned){
+        owned=true;
+        if(!save()){
+            owned=false;
+            return SettlementBuild::SaveRejected;
+        }
+    }
+    return build()?SettlementBuild::Built:SettlementBuild::Unavailable;
+}
+constexpr bool settlementAbandoned(bool owned,unsigned population,galaxy_evolution::Stage stage,
+                                   galaxy_evolution::Stage minimumStage){
+    return owned && (!population || stage<minimumStage);
+}
+constexpr bool canObserveCells(float water,unsigned population){return water>=.18f && population>0;}
+constexpr bool needsPopulationView(galaxy_evolution::Stage stage,galaxy_evolution::Stage nativeStage,
+                                   unsigned population,bool sameSpecies){
+    using galaxy_evolution::Stage;
+    return population && stage!=Stage::Cell && nativeStage<Stage::Tribe && (stage!=nativeStage || !sameSpecies);
+}
+constexpr bool nearerSurfaceHit(float distance,float limit){return distance>=0.f && distance<limit;}
+constexpr float terraformStep(float score,bool raise){
+    constexpr float step=.10f;
+    return std::clamp(score+(raise?step:-step),0.f,1.f);
+}
+inline float wildlifeZoom(float distance,float wheel){
+    return std::clamp(distance*std::pow(.84f,wheel),9.f,72.f);
+}
+
+constexpr float surfaceWaterLevel(float nativeLevel,float altitudeRange,float nativeWater,float water){
+    constexpr float minimumOcean=.18f;
+    constexpr float waterAdjustment=.20f;
+    return water<minimumOcean?0.f:nativeLevel+(water-nativeWater)*altitudeRange*waterAdjustment;
+}
+
+class HabitatSite {
+    float seaLevel;
+    bool underwater;
+    bool sampled=false;
+    float best=std::numeric_limits<float>::infinity();
+public:
+    HabitatSite(float seaLevel,bool underwater):seaLevel(seaLevel),underwater(underwater){}
+    bool consider(float radius){
+        if(!std::isfinite(radius) || radius<1.f)return false;
+        sampled=true;
+        const float elevation=radius-seaLevel;
+        if(underwater?elevation>=0.f:elevation<=0.f)return false;
+        const float distance=seaLevel>0.f?std::abs(elevation-(underwater?-8.f:7.f)):0.f;
+        if(distance>=best)return false;
+        best=distance;
+        return true;
+    }
+    bool found()const{return std::isfinite(best);}
+    bool hasTerrain()const{return sampled;}
+};
+}

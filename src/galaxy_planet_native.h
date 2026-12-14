@@ -1,0 +1,23 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+
+namespace Simulator {
+class cPlanetRecord;
+class cSolarSystem;
+class cStarRecord;
+}
+namespace galaxy_planet_design { struct Design; }
+namespace galaxy_planet_preview { struct HeightMap; }
+
+namespace galaxy_planet_native {
+int terrascore(float atmosphere,float temperature);
+std::optional<uint32_t> nextId(Simulator::cStarRecord&);
+bool attach(Simulator::cStarRecord&,Simulator::cSolarSystem&,uint32_t,const galaxy_planet_design::Design&);
+bool detach(Simulator::cStarRecord&,Simulator::cSolarSystem&,uint32_t);
+void detachAll();
+void removeTerrainMessageGuard();
+bool sampleBaseTerrain(const galaxy_planet_design::Design&,galaxy_planet_preview::HeightMap&);
+bool applyTerrain(Simulator::cPlanetRecord&,const galaxy_planet_design::Design&);
+}
