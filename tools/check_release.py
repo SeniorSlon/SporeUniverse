@@ -1,5 +1,7 @@
 """Check the mod's stable SemVer, release notes and installer contents."""
 import argparse
+import hashlib
+import subprocess
 from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
@@ -49,12 +51,36 @@ def check(root, tag=None, package=None):
     return version
 
 
+def candidate_revision():
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+    if git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"):
+        raise ValueError("Candidate build needs a clean checkout. Use a separate checkout of the PR commit.")
+    return git("rev-parse", "HEAD")
+
+
+def build_candidate():
+    revision = candidate_revision()
+    subprocess.run(["cmd", "/c", "build.cmd", "release", "dll-only"], cwd=ROOT, check=True)
+    digest = hashlib.sha256((ROOT / "build/LivingPlanet.dll").read_bytes()).hexdigest()
+    if candidate_revision() != revision:
+        raise ValueError("Revision changed during build. Rebuild the revision under review.")
+    print(f"Commit {revision}\nLivingPlanet.dll SHA-256 {digest}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag")
     parser.add_argument("--package", type=Path)
+    parser.add_argument("--build-dll", action="store_true", help="Build and identify the release DLL for a clean commit")
     args = parser.parse_args()
+    if args.build_dll and (args.tag or args.package):
+        parser.error("--build-dll is a separate build operation")
     try:
-        print(check(ROOT, args.tag, args.package))
-    except (ValueError, OSError, ET.ParseError, BadZipFile) as error:
+        if args.build_dll:
+            build_candidate()
+        else:
+            print(check(ROOT, args.tag, args.package))
+    except (ValueError, OSError, subprocess.CalledProcessError, ET.ParseError, BadZipFile) as error:
         parser.exit(1, f"Release check failed: {error}\n")

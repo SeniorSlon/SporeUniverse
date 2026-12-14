@@ -12,6 +12,7 @@
 #include "galaxy_selection.h"
 #include "galaxy_stage.h"
 #include "galaxy_surface.h"
+#include "galaxy_native_herds.h"
 #include "galaxy_universe.h"
 #include "native_solar.h"
 #include "native_solar_entry.h"
@@ -59,6 +60,9 @@ namespace Simulator { using eastl::intrusive_ptr; }
 #include <cstring>
 #include <deque>
 #include <fstream>
+#ifdef SPORE_CORE_PLAYTEST
+#include <sstream>
+#endif
 #include <iomanip>
 #include <map>
 #include <limits>
@@ -379,7 +383,22 @@ void restoreLandingSpecies(){
     landingSpecies.reset();
 }
 bool leaveAfterLift=false;
-bool populationView=false,populationUnavailable=false;
+bool populationView=false;
+std::optional<galaxy_surface::Entry> populationUnavailable;
+const wchar_t* populationFailure(galaxy_surface::Entry entry){
+    using galaxy_surface::Entry;
+    switch(entry){
+    case Entry::WaitingForTerrain:
+    case Entry::WaitingForHeights:
+    case Entry::MissingTerrain:return L"Рельеф планеты пока недоступен для наблюдения.";
+    case Entry::NoHabitat:return L"Суша не найдена. В терраформировании уменьши воду, чтобы обнажить берег.";
+    case Entry::MissingScene:return L"Не удалось открыть сцену наблюдения за существами.";
+    case Entry::MissingModels:return L"Не удалось показать модели наземной линии.";
+    case Entry::NoVisiblePlacement:return L"Стадо не удалось разместить на выбранном участке суши.";
+    case Entry::CameraUnavailable:return L"Камера наблюдения за существами недоступна.";
+    default:return L"Обзор популяции недоступен.";
+    }
+}
 ResourceKey observedSpecies;
 ULONGLONG surfaceReadySince=0;
 std::optional<uint32_t> landingTarget;
@@ -393,9 +412,6 @@ std::optional<uint32_t> staffAfterLanding;
 std::optional<ResourceKey> requestedWildlife;
 bool wildlifeDirty=false;
 ULONGLONG nextWildlifeSetup=0;
-struct NativeHerdSite { uint32_t id; Math::Vector3 point; };
-std::map<ResourceKey,NativeHerdSite> nativeHerdSites;
-std::optional<uint32_t> nativeHerdPlanet;
 struct NativeAppearanceUpdate {
     uint32_t planet;
     ResourceKey original,replacement;
@@ -655,18 +671,20 @@ bool startWildlife(bool settlement=false,const ResourceKey& speciesKey={}){
     const bool developed=record && record->mTechLevel>=Simulator::TechLevel::City;
     const auto citizen=[&]{return focusSubject(findSubject<Simulator::cCreatureCitizen>({},eye),FocusKind::Citizen,26.f);};
     const auto nest=[&]{
-        const auto created=nativeHerdSites.find(speciesKey);
         for(const auto& herd:Simulator::GetData<Simulator::cHerd>().data){
             if(!herd || herd->mbExtinction || herd->mHerd.empty())continue;
-            if(speciesKey.instanceID && (created==nativeHerdSites.end() || created->second.id!=herd->mID) &&
-               (herd->mOwnerSpeciesKey.instanceID!=speciesKey.instanceID ||
-                herd->mOwnerSpeciesKey.groupID!=speciesKey.groupID))continue;
+            if(speciesKey.instanceID){
+                if(!galaxy_native_herds::matches(*herd,speciesKey))continue;
+                for(const auto& member:herd->mHerd)
+                    if(member && focusSubject(findSubject<Simulator::cCreatureAnimal>(member->mID,eye),
+                                                FocusKind::Animal,26.f))return true;
+            }
             if(herd->mpNest && focusSubject(herd->mpNest.get(),FocusKind::Nest,32.f))return true;
         }
         return false;
     };
     const bool found=speciesKey.instanceID?
-        (focusSubject(findSubject<Simulator::cCreatureAnimal>({},eye,speciesKey),FocusKind::Animal,26.f) || nest()):
+        (nest() || focusSubject(findSubject<Simulator::cCreatureAnimal>({},eye,speciesKey),FocusKind::Animal,26.f)):
         settlement?
         (developed && focusSubject(findSubject<Simulator::cCity>({},eye),FocusKind::City,68.f)) ||
         focusSubject(findSubject<Simulator::cTribe>({},eye),FocusKind::Tribe,48.f):
@@ -765,7 +783,8 @@ void trace(const char* event){
 }
 void stopPopulationView(){
     galaxy_surface::exit();
-    populationView=populationUnavailable=false;
+    populationView=false;
+    populationUnavailable.reset();
     observedSpecies={};
     reportedCreatureFrame=false;
 }
@@ -1377,14 +1396,10 @@ ResourceKey creatureKey(ResourceKey key){
     const auto model=key.WithType(TypeIDs::bem);
     return key.groupID==GroupIDs::CreatureModels && ResourceManager.GetResource(model)?key:ResourceKey{};
 }
-std::optional<food::Animal> wildlifeRole(const Simulator::cSpeciesProfile* profile){
-    if(!profile || (!profile->mMouthCarnivorous && !profile->mMouthHerbivorous))return {};
-    return profile->mMouthHerbivorous?food::Animal::Herbivore:food::Animal::Predator;
-}
 const wchar_t* dietLabel(const ResourceKey& key){
     auto* species=Editors::cSpeciesManager::Get();
     const auto* profile=species?species->GetSpeciesProfile(key):nullptr;
-    const auto role=wildlifeRole(profile);
+    const auto role=galaxy_native_herds::diet(profile);
     if(!role)return L"Рацион неизвестен";
     if(profile->mMouthCarnivorous && profile->mMouthHerbivorous)return L"Всеядное";
     return *role==food::Animal::Herbivore?L"Травоядное":L"Хищник";
@@ -1530,7 +1545,7 @@ bool assignHabitatSpecies(const World& world,wildlife::State& population){
         const auto key=creatureKey(world.faunaRoster[i]);
         if(!key.instanceID)continue;
         usable.push_back(i);
-        if(const auto role=wildlifeRole(species?species->GetSpeciesProfile(key):nullptr))
+        if(const auto role=galaxy_native_herds::diet(species?species->GetSpeciesProfile(key):nullptr))
             (*role==food::Animal::Herbivore?herbivores:predators).push_back(i);
     }
     if(usable.empty())return false;
@@ -1572,7 +1587,7 @@ void syncManagedWildlife(World& world){
     const auto fallback=unsigned(first-world.faunaRoster.begin());
     auto* manager=Editors::cSpeciesManager::Get();
     for(unsigned i=0;manager && i<world.faunaRoster.size();++i)
-        if(const auto role=wildlifeRole(manager->GetSpeciesProfile(world.faunaRoster[i])))
+        if(const auto role=galaxy_native_herds::diet(manager->GetSpeciesProfile(world.faunaRoster[i])))
             if(!species[unsigned(*role)])species[unsigned(*role)]=i;
     const auto firstNew=population.nextId;
     wildlife::reconcile(population,*world.foodWeb);
@@ -1648,74 +1663,15 @@ food::Changes forecastWildlife(const World& world,food::State& forecast,const wi
     }
     return changes;
 }
-void ensureNativeHerd(const std::vector<ResourceKey>& fauna,const Terrain::cTerrainMapSet& map){
-    const auto now=GetTickCount64();
-    if(now<nextWildlifeSetup)return;
-    nextWildlifeSetup=now+400;
-    auto* nouns=Simulator::cGameNounManager::Get();
-    auto* species=Editors::cSpeciesManager::Get();
-    if(!nouns || !species || !std::isfinite(map.GetWaterHeight()))return;
-    const auto& herds=Simulator::GetData<Simulator::cHerd>().data;
-    const auto& cities=Simulator::GetData<Simulator::cCity>().data;
-    for(const auto& key:fauna){
-        const ResourceKey animalKey{key.instanceID,TypeIDs::crt,key.groupID};
-        if(!key.instanceID || nativeHerdSites.count(animalKey))continue;
-        const auto same=[&](const ResourceKey& other){return key.instanceID==other.instanceID && key.groupID==other.groupID;};
-        if(std::any_of(herds.begin(),herds.end(),[&](const auto& herd){
-            if(!herd || !herd->mpNest || herd->mbExtinction || !same(herd->mOwnerSpeciesKey))return false;
-            nativeHerdSites.emplace(animalKey,NativeHerdSite{herd->mID,herd->mInitialPosition});
-            return true;
-        }))continue;
-        auto* profile=species->GetSpeciesProfile(animalKey);
-        if(!profile || !profile->mCreatureKey.instanceID)continue;
-        const auto role=wildlifeRole(profile);
-        if(!role)continue;
-        constexpr unsigned samples=512;
-        constexpr float separation=30.f;
-        for(unsigned attempt=0;attempt<samples;++attempt){
-            const auto slot=(key.instanceID%samples+attempt)%samples;
-            const float z=1.f-2.f*(float(slot)+.5f)/samples;
-            const float ring=std::sqrt(1.f-z*z),angle=float(slot)*2.3999632f;
-            const Math::Vector3 direction{ring*std::cos(angle),ring*std::sin(angle),z};
-            const float height=map.GetHeight(direction);
-            if(!std::isfinite(height) || height<=map.GetWaterHeight()+4.f)continue;
-            const auto point=direction*height;
-            const auto tooClose=[&](const Math::Vector3& other){const auto delta=point-other;return delta.Dot(delta)<separation*separation;};
-            if(std::any_of(nativeHerdSites.begin(),nativeHerdSites.end(),[&](const auto& site){return tooClose(site.second.point);}) ||
-               std::any_of(herds.begin(),herds.end(),[&](const auto& herd){return herd && tooClose(herd->mInitialPosition);}) ||
-               std::any_of(cities.begin(),cities.end(),[&](const auto& city){return city && tooClose(city->GetPosition());}))continue;
-            constexpr int herdSize=4;
-            const auto personality=*role==food::Animal::Predator?Simulator::CreaturePersonality::Stalker:
-                Simulator::CreaturePersonality::Migrator;
-            if(auto* herd=nouns->CreateHerd(point,profile,herdSize,false,int(personality),true)){
-                herd->mbTransientHerd=true;
-                nativeHerdSites.emplace(animalKey,NativeHerdSite{herd->mID,point});
-                // Space creates the nest, but does not populate it as Creature Stage does.
-                if(herd->mpNest && herd->mHerd.empty()){
-                    const auto east=direction.Cross(std::abs(direction.z)<.9f?Math::Vector3{0.f,0.f,1.f}:Math::Vector3{0.f,1.f,0.f}).Normalized();
-                    const auto north=direction.Cross(east);
-                    for(int member=0;member<herdSize;++member){
-                        const auto tangent=member%2==0?east:north;
-                        const auto radial=(point+tangent*(member<2?4.f:-4.f)).Normalized();
-                        const auto ground=map.GetHeight(radial);
-                        if(!std::isfinite(ground) || ground<=map.GetWaterHeight())continue;
-                        auto* animal=Simulator::cCreatureAnimal::Create(radial*ground,profile,1,herd);
-                        if(animal && std::none_of(herd->mHerd.begin(),herd->mHerd.end(),
-                           [animal](const auto& other){return other.get()==animal;}))herd->mHerd.emplace_back(animal);
-                    }
-                }
-                trace(herd->mpNest && !herd->mHerd.empty()?"atlas-native-wildlife-nest-with-animals":"atlas-native-wildlife-nest-pending");
-            }
-            return;
-        }
-    }
-}
 void prepareNativeHerds(const cPlanetRecord& record,const World* world,const Terrain::cTerrainMapSet& map){
-    if(nativeHerdPlanet!=record.mKey.internalValue){
-        nativeHerdSites.clear();
-        nativeHerdPlanet=record.mKey.internalValue;
+    if(world && world->playerHerd && !galaxy_surface::climateAppliedTo(map))return;
+    auto fauna=planetFauna(record,world);
+    if(world && world->playerHerd){
+        const auto& branch=world->ecosystem.branches[*world->playerHerd];
+        if(branch.count && branch.stage==evolution::Stage::Creature)
+            fauna.insert(fauna.begin(),galaxy_surface::landModel(branch));
     }
-    ensureNativeHerd(planetFauna(record,world),map);
+    galaxy_native_herds::place(record.mKey.internalValue,fauna,map,trace);
 }
 void presentManagedWildlife(cPlanetRecord& record,float dt){
     if(saveBlocked)return;
@@ -1724,6 +1680,8 @@ void presentManagedWildlife(cPlanetRecord& record,float dt){
     const auto* map=terrain?terrain->GetTerrainMapSet():nullptr;
     if(!map || !map->mMaps[size_t(Terrain::TerrainMapIndex::HeightMap)])return;
     const auto* current=entry==atlas.end()?nullptr:&entry->second;
+    // A seeded herd must be placed against the same shoreline the player will see.
+    if(current && current->playerHerd && !galaxy_surface::climateAppliedTo(*map))return;
     if(!current || !current->foodWeb){
         const auto flora=planetFlora(record,current);
         auto* ship=Simulator::GetPlayerUFO();
@@ -1738,20 +1696,17 @@ void presentManagedWildlife(cPlanetRecord& record,float dt){
         return;
     }
     auto& world=entry->second;
-    if(world.wildlifeHabitat){
-        if(nativeHerdPlanet!=record.mKey.internalValue){
-            nativeHerdSites.clear();
-            nativeHerdPlanet=record.mKey.internalValue;
-        }
+    if(world.wildlifeHabitat || world.playerHerd){
         std::vector<ResourceKey> residents;
         for(const auto& branch:world.ecosystem.branches)
             if(branch.count && branch.stage==evolution::Stage::Creature)
                 residents.push_back(galaxy_surface::landModel(branch));
         std::array<bool,nativeSpeciesCapacity> present{};
-        for(const auto& animal:world.wildlifeHabitat->population.animals)present[animal.species]=true;
+        if(world.wildlifeHabitat)
+            for(const auto& animal:world.wildlifeHabitat->population.animals)present[animal.species]=true;
         for(size_t slot=0;slot<world.faunaRoster.size();++slot)
             if(present[slot])residents.push_back(world.faunaRoster[slot]);
-        ensureNativeHerd(residents,*map);
+        galaxy_native_herds::place(record.mKey.internalValue,residents,*map,trace);
     }
     if((!world.wildlifeHabitat || world.provisionalWildlifeGround) && GetTickCount64()>=nextWildlifeSetup){
         nextWildlifeSetup=GetTickCount64()+2000;
@@ -1781,8 +1736,7 @@ void presentManagedWildlife(cPlanetRecord& record,float dt){
     const auto custom=world.plantStocks?std::optional{livingFlora(world)}:std::nullopt;
     std::vector<Math::Vector3> nests(world.faunaRoster.size(),Math::Vector3{});
     for(size_t slot=0;slot<nests.size();++slot){
-        const auto found=nativeHerdSites.find(creatureKey(world.faunaRoster[slot]));
-        if(found!=nativeHerdSites.end())nests[slot]=found->second.point;
+        if(const auto* site=galaxy_native_herds::find(creatureKey(world.faunaRoster[slot])))nests[slot]=site->point;
     }
     galaxy_wildlife_view::update(terrain,habitat.center,habitat.population,world.faunaRoster,custom?*custom:world.floraRoster,
         running?dt:0.f,world.foodWeb->plants,&nests);
@@ -1799,35 +1753,42 @@ void updatePopulationView(const game_window::PointerInput& input,float dt){
         stored.water=native.water;
         if(save())trace("atlas-staff-water-reconciled");
     }
-    const bool adjusted=world->climate.temperature!=native.climate.temperature ||
-        world->climate.atmosphere!=native.climate.atmosphere || world->water!=native.water;
     const bool needed=needsPopulationView(*world,*record);
     if(populationView && (!needed || (!world->lineage.fromCell && world->species!=observedSpecies)))stopPopulationView();
-    if(!adjusted){
-        galaxy_surface::restoreClimate();
-    }
-    if(!needed && !adjusted)return;
     auto* terrain=activeTerrain();
+#ifdef SPORE_CORE_PLAYTEST
+    if(std::filesystem::exists(folder/"lineage-hold-terrain.flag"))terrain=nullptr;
+    galaxy_surface::holdFlatHeightSamples(std::filesystem::exists(folder/"lineage-flat-heights.flag"));
+#endif
     if(!galaxy_surface::prepareNative(terrain)){
         if(needed && !populationUnavailable && GetTickCount64()-surfaceReadySince>=11000){
-            populationUnavailable=true;
+            populationUnavailable=galaxy_surface::Entry::WaitingForTerrain;
             trace(!planet?"atlas-native-planet-missing":!terrain?"atlas-native-terrain-missing":"atlas-native-heightmap-unavailable");
         }
         return;
     }
-    if(adjusted){
-        galaxy_surface::applyClimate(world->climate,native.water,world->water);
+    if(!galaxy_surface::applyClimate(world->climate,world->water)){
+        if(needed && (!populationUnavailable || populationUnavailable==galaxy_surface::Entry::WaitingForTerrain)
+            && GetTickCount64()-surfaceReadySince>=11000){
+            populationUnavailable=galaxy_surface::Entry::WaitingForHeights;
+            trace("atlas-native-height-samples-pending");
+        }
+        return;
     }
-    if(!needed || populationUnavailable)return;
+    if(!needed)return;
+    if(populationUnavailable==galaxy_surface::Entry::WaitingForTerrain ||
+       populationUnavailable==galaxy_surface::Entry::WaitingForHeights)populationUnavailable.reset();
+    if(populationUnavailable)return;
     if(!populationView){
         if(surfaceFlight || wildlifeSubject)return;
         const bool focusOnEntry=resumedSurface && !planetOverview && nativeStage(*record)<evolution::Stage::Tribe;
         const auto entry=galaxy_surface::enter(world->species,world->population.count,world->lineage.stage,
             world->lineage.fromCell?&world->ecosystem:nullptr,focusOnEntry,nativeLandResident(*world,*record));
         if(entry!=galaxy_surface::Entry::Ready){
-            galaxy_surface::exit();
-            populationUnavailable=true;
+            populationUnavailable=entry;
             trace("atlas-population-view-unavailable");
+            trace(utf8(populationFailure(entry)).c_str());
+            galaxy_surface::exit();
             return;
         }
         observedSpecies=world->species;
@@ -2147,12 +2108,18 @@ void openEditor(std::optional<unsigned> branchIndex={},std::optional<NativeSubje
     visit.deadline=GetTickCount64()+6000;
     const auto* world=selectedWorld();
     ResourceKey source=copySource;
+    bool convertEditedCell=false;
     if(overlay==season_view::AtlasOverlay::PlanetInventory && inventoryWorld)
         visit.inventory=InventoryReturn{*inventoryWorld,inventoryTab,inventoryPage};
     const auto reject=[&](const wchar_t* reason){
         notice=reason;
         if(visit.inventory)inventoryFeedback=notice;
     };
+    if(!Resource::Paths::GetSaveArea(Resource::SaveAreaID::Pictures)){
+        reject(L"Редактору недоступна папка снимков творений. Проверь путь к папке творений Spore.");
+        trace("atlas-editor-pictures-unavailable");
+        return;
+    }
     if(composition){
         auto* record=selectedRecord();
         const bool plant=composition->kind==CompositionEdit::Kind::Plant;
@@ -2211,8 +2178,8 @@ void openEditor(std::optional<unsigned> branchIndex={},std::optional<NativeSubje
                 const auto key=creatureKey(candidate);
                 if(!key.instanceID)return false;
                 if(key==speciesKey)return true;
-                const auto herd=nativeHerdSites.find(key);
-                return animal && animal->mHerd && herd!=nativeHerdSites.end() && herd->second.id==animal->mHerd->mID;
+                const auto* site=galaxy_native_herds::find(key);
+                return animal && animal->mHerd && site && site->id==animal->mHerd->mID;
             });
             if(slot==fauna.end() || size_t(slot-fauna.begin())>=nativeSpeciesCapacity){
                 reject(L"Этот зверь не входит в состав планеты. Выбери вид во вкладке «Виды».");
@@ -2234,14 +2201,17 @@ void openEditor(std::optional<unsigned> branchIndex={},std::optional<NativeSubje
         visit.cell=branch.stage==evolution::Stage::Cell;
         visit.emergence=branch.stage==evolution::Stage::Creature && !branch.landModel.instance;
         visit.returnToOcean=visit.cell && viewingColony;
-        source=(visit.cell || visit.emergence)?galaxy_surface::cellModel(branch):galaxy_surface::landModel(branch);
+        // Built-in seeds have separate cell and land templates. Open the same land
+        // model that the herd uses on cancel. Player-edited cells keep their own body.
+        convertEditedCell=visit.emergence && branch.cellModel.instance!=0;
+        source=visit.cell || convertEditedCell?galaxy_surface::cellModel(branch):galaxy_surface::landModel(branch);
         playing=false;
     }
     visit.before=creations(visit);
     EditorRequestPtr request=new Editors::EditorRequest();
     const bool plant=editsPlant(visit);
     request->mEditorName=plant?atlasFloraEditor:visit.cell?id("CellEditorLevel4"):id("CreatureEditorExtraLarge");
-    if(visit.emergence)request->mEditorName=id("CellToCreatureEditorInGame");
+    if(convertEditedCell)request->mEditorName=id("CellToCreatureEditorInGame");
     request->mModelKey=source;
     request->mShowSaveButton=true;
     request->mShowExitButton=false;
@@ -2366,7 +2336,7 @@ bool changeFauna(World& world,cPlanetRecord& record,ResourceKey key,const Compos
         world.faunaRoster.assign(record.mAnimalSpecies.begin(),record.mAnimalSpecies.end());
     }
     auto* manager=Editors::cSpeciesManager::Get();
-    const auto role=wildlifeRole(manager?manager->GetSpeciesProfile(key):nullptr);
+    const auto role=galaxy_native_herds::diet(manager?manager->GetSpeciesProfile(key):nullptr);
     if(edit.replace){
         const auto slot=*edit.replace;
         if(slot>=world.faunaRoster.size() || creatureKey(world.faunaRoster[slot])!=edit.original)return false;
@@ -2427,12 +2397,12 @@ bool replaceActorAppearance(Simulator::cCreatureBase& actor,const ResourceKey& k
 bool refreshNativeWildSpecies(const ResourceKey& original,const ResourceKey& key){
     auto* manager=Editors::cSpeciesManager::Get();
     auto* profile=manager?manager->GetSpeciesProfile(key):nullptr;
-    const auto previous=nativeHerdSites.find(original);
+    const auto* previous=galaxy_native_herds::find(original);
     bool complete=true;
     for(const auto& animal:Simulator::GetData<Simulator::cCreatureAnimal>().data){
         if(!animal || animal->mbDead || samePlant(animal->mSpeciesKey,key))continue;
-        if(!samePlant(animal->mSpeciesKey,original) && (previous==nativeHerdSites.end() || !animal->mHerd ||
-            previous->second.id!=animal->mHerd->mID))continue;
+        if(!samePlant(animal->mSpeciesKey,original) && (!previous || !animal->mHerd ||
+            previous->id!=animal->mHerd->mID))continue;
         if(!replaceActorAppearance(*animal,key)){complete=false;continue;}
         animal->mSpeciesKey=key;
         if(profile)animal->mpSpeciesProfile=profile;
@@ -2440,15 +2410,11 @@ bool refreshNativeWildSpecies(const ResourceKey& original,const ResourceKey& key
     if(!complete)return false;
     for(const auto& herd:Simulator::GetData<Simulator::cHerd>().data){
         if(!herd || (!samePlant(herd->mOwnerSpeciesKey,original) &&
-           (previous==nativeHerdSites.end() || previous->second.id!=herd->mID)))continue;
+           (!previous || previous->id!=herd->mID)))continue;
         herd->mOwnerSpeciesKey=key;
         if(profile)herd->mpSpeciesProfile=profile;
     }
-    if(previous!=nativeHerdSites.end()){
-        const auto site=previous->second;
-        nativeHerdSites.erase(previous);
-        nativeHerdSites.try_emplace(key,site);
-    }
+    galaxy_native_herds::replaceSpecies(original,key);
     return true;
 }
 bool applyCompositionEdit(const CompositionEdit& edit,std::optional<uint32_t> target,const ResourceKey& key){
@@ -2950,8 +2916,17 @@ void navigate(bool approach,bool toolsLanding=false){
                 galaxy_surface::releaseCamera();
                 trace("atlas-population-overview");
             }else if(const auto* world=selectedWorld();world && world->lineage.fromCell &&
-                     world->lineage.stage==evolution::Stage::Creature && startWildlife(false,creatureKey(world->species))){
-                trace("atlas-lineage-herd-focused");
+                     world->lineage.stage==evolution::Stage::Creature){
+                const auto model=world->playerHerd?galaxy_surface::landModel(world->ecosystem.branches[*world->playerHerd]):creatureKey(world->species);
+                if(model.instanceID && startWildlife(false,model)){
+                    trace("atlas-lineage-herd-focused");
+                }else if(populationView && galaxy_surface::shownStage()){
+                    stopSurfaceFlight();
+                    stopPlanetOverview();
+                    if(galaxy_surface::focus())trace("atlas-population-camera-focused");
+                    else notice=L"Камера существ пока недоступна.";
+                }else if(populationUnavailable)notice=populationFailure(*populationUnavailable);
+                else notice=L"Потомков выбранной линии пока не видно.";
             }else if(const auto* world=selectedWorld();world && world->wildlifeHabitat &&
                      (!populationView || !world->wildlifeHabitat->population.animals.empty())){
                 if(focusManagedWildlife(*world))trace("atlas-individual-wildlife-focused");
@@ -2964,9 +2939,10 @@ void navigate(bool approach,bool toolsLanding=false){
                 stopSurfaceFlight();
                 stopPlanetOverview();
                 if(!galaxy_surface::focus())notice=L"Камера существ пока недоступна.";
+                else if(galaxy_surface::shownStage())trace("atlas-population-camera-focused");
             }else if(startWildlife())trace(focusKind==FocusKind::Citizen?"atlas-citizen-focused":"atlas-wildlife-focused");
             else{
-                notice=L"Поблизости пока нет существ, которых можно рассмотреть.";
+                notice=populationUnavailable?populationFailure(*populationUnavailable):L"Поблизости пока нет существ, которых можно рассмотреть.";
                 trace("atlas-wildlife-unavailable");
             }
             return;
@@ -3220,7 +3196,7 @@ void updateSurfaceTools(SpaceContext context){
         return;
     }
     updateStaffSurfaceMaterial(*record,previousRecord.water);
-    populationUnavailable=false;
+    populationUnavailable.reset();
     notice=L"Посох Жизни применён · T3. Пищевая сеть восстановлена.";
     trace("atlas-staff-of-life-t3");
 }
@@ -4521,7 +4497,6 @@ void perform(AtlasAction action){
             std::to_wstring(int(std::lround(world->climate.temperature*100)))+L"% · воздух "+
             std::to_wstring(int(std::lround(world->climate.atmosphere*100)))+L"% · вода "+
             std::to_wstring(int(std::lround(world->water*100)))+L"%.");
-        if(populationUnavailable)populationUnavailable=false;
         notice=L"Среда изменена. Следующие поколения отреагируют на новые условия.";
     }else if(action==AtlasAction::SowCell){
         if(!canIntroduce(*world,true))return;
@@ -4576,8 +4551,11 @@ void perform(AtlasAction action){
     }
     if(!save()){
         if(beforeIntroduction)*world=std::move(*beforeIntroduction);
-    }else if(climateEdited)trace("atlas-terraformed");
-    else if(action==AtlasAction::SowCell){
+    }else if(climateEdited){
+        if(populationView && world->water!=beforeIntroduction->water)stopPopulationView();
+        populationUnavailable.reset();
+        trace("atlas-terraformed");
+    }else if(action==AtlasAction::SowCell){
         const auto change=std::move(notice);
         openOcean(*world);
         if(viewingColony)notice=change;
@@ -4898,7 +4876,7 @@ void refresh(SpaceContext context){
             const auto quality=ecology::habitat(climate,p.traits,world->plants);
             const auto shown=galaxy_surface::shownStage();
             const bool waiting=borrowedSurface && record && needsPopulationView(*world,*record) && !shown;
-            view.outcome=waiting?(populationUnavailable?L"Нет подходящей площадки для наблюдения.":
+            view.outcome=waiting?(populationUnavailable?populationFailure(*populationUnavailable):
                 populationView?L"Существа пока вне поля зрения.":L"Ищем место обитания…"):
                 std::wstring(stageName(world->lineage.stage))+L" · "+census(*world)+
                 L" · Поколение "+std::to_wstring(world->generation)+L"\n"+
@@ -5125,6 +5103,103 @@ void init(const std::filesystem::path& directory){
         manager->PutCamera(overviewCamera,new PlanetObserver(),u"Galaxy Planet Overview");
     }
 }
+#ifdef SPORE_CORE_PLAYTEST
+void observeLineage(const std::filesystem::path& directory){
+    const auto* world=selectedWorld();
+    static std::string previous;
+    if(!stageActive()){previous.clear();return;}
+    // A private surface checkpoint may belong to a different star from the slot's home.
+    const auto destination=directory/"lineage-replay-system.request";
+    if(previousContext==SpaceContext::Galaxy && !universeOpen && std::filesystem::exists(destination)){
+        uint32_t target=0;
+        if(std::ifstream(destination)>>target){
+            if(auto* star=starById(systemID(target));star && atlas.count(target)){
+                collectStars(star);
+                std::filesystem::remove(destination);
+            }
+        }
+    }
+    // Observe an off-screen lineage without opening the live campaign file
+    // while Spore atomically replaces it on Windows.
+    static uint32_t watched=0;
+    static std::string lastWatch;
+    if(!watched)std::ifstream(directory/"lineage-watch.request")>>watched;
+    if(watched){
+        const auto found=atlas.find(watched);
+        if(found!=atlas.end()){
+            const auto& target=found->second;
+            const auto slot=target.playerHerd;
+            const auto model=slot?galaxy_surface::landModel(target.ecosystem.branches[*slot]):ResourceKey{};
+            std::ostringstream snapshot;
+            snapshot<<watched<<' '<<target.lineage.founder<<' '<<(slot?int(*slot):-1)<<' '
+                    <<model.instanceID<<' '<<model.groupID<<' '<<int(target.lineage.stage)<<' '
+                    <<target.population.count;
+            if(lastWatch!=snapshot.str()){
+                lastWatch=snapshot.str();
+                std::ofstream(directory/"lineage-watched.tsv",std::ios::app)<<lastWatch<<'\n';
+            }
+        }
+    }
+    std::ostringstream row;
+    const auto shown=galaxy_surface::shownStage();
+    unsigned nestMembers=0;
+    bool nativeVisible=false;
+    auto* manager=GameModeManager.GetCameraManager();
+    auto* viewer=manager?manager->GetViewer():nullptr;
+    if(world && world->playerHerd && borrowedSurface && viewer){
+        const auto key=galaxy_surface::landModel(world->ecosystem.branches[*world->playerHerd]);
+        for(const auto& herd:Simulator::GetData<Simulator::cHerd>().data){
+            if(!herd || !herd->mpNest || herd->mbExtinction)continue;
+            if(!galaxy_native_herds::matches(*herd,key))continue;
+            for(const auto& animal:herd->mHerd)
+                if(animal && !animal->mbDead && animal->GetModel())++nestMembers;
+            if(!nestMembers || manager->GetActiveCameraID()!=wildlifeCamera)continue;
+            const auto viewport=viewer->GetViewport();
+            for(int dy=-2;dy<=2 && !nativeVisible;++dy)for(int dx=-2;dx<=2 && !nativeVisible;++dx){
+                auto* hit=galaxy_surface::pickSurfaceModel(viewport.Width*(.5f+dx*.018f),
+                                                           viewport.Height*(.5f+dy*.025f));
+                if(hit)nativeVisible=std::any_of(herd->mHerd.begin(),herd->mHerd.end(),
+                    [hit](const auto& animal){return animal && !animal->mbDead && animal->GetModel()==hit;});
+            }
+        }
+    }
+    bool branchVisible=false;
+    if(world && world->playerHerd && viewer && galaxy_surface::cameraActive()){
+        const auto viewport=viewer->GetViewport();
+        for(int y=2;y<=8 && !branchVisible;++y)for(int x=2;x<=10 && !branchVisible;++x){
+            const auto picked=galaxy_surface::pick(viewport.Width*x/16.f,viewport.Height*y/10.f);
+            branchVisible=picked && !picked->cell && picked->branch==*world->playerHerd;
+        }
+    }
+    static const Terrain::cTerrainMapSet* coverageMap=nullptr;
+    static float lastTide=0.f,coverage=-1.f;
+    auto* current=borrowedSurface?activeTerrain():nullptr;
+    const auto* map=current?current->GetTerrainMapSet():nullptr;
+    if(!map || !map->mMaps[int(Terrain::TerrainMapIndex::HeightMap)]){coverageMap=nullptr;coverage=-1.f;}
+    else if(map!=coverageMap || map->GetWaterHeight()!=lastTide){
+        coverageMap=map;
+        lastTide=map->GetWaterHeight();
+        unsigned wet=0;
+        for(unsigned i=0;i<1024;++i){
+            const float z=(float(i)+.5f)/512.f-1.f;
+            const float r=std::sqrt(1.f-z*z),angle=float(i)*2.39996323f+.73f;
+            if(map->GetHeight({r*std::cos(angle),r*std::sin(angle),z})<lastTide)++wet;
+        }
+        coverage=float(wet)/1024.f;
+    }
+    row<<selected.value_or(0)<<' '<<view.playing<<' '<<view.microscope<<' '
+       <<view.enabled[size_t(AtlasAction::SowCell)]<<' '<<view.terraforming<<' '
+       <<(world?world->population.count:0)<<' '<<(world?int(world->lineage.stage):-1)<<' '
+       <<(world?world->climate.temperature:0.f)<<' '<<(world?world->climate.atmosphere:0.f)<<' '
+       <<(world?world->water:0.f)<<' '<<(world?availableFlora(*world):0)<<' '
+       <<(shown?int(*shown):-1)<<' '<<galaxy_surface::cameraActive()<<' '
+       <<(world && world->playerHerd?int(*world->playerHerd):-1)<<' '<<nestMembers<<' '<<nativeVisible<<' '<<coverage<<' '<<branchVisible;
+    if(previous!=row.str()){
+        previous=row.str();
+        std::ofstream(directory/"lineage-state.tsv",std::ios::app)<<previous<<'\n';
+    }
+}
+#endif
 bool stageActive(){return separate;}
 std::filesystem::path campaignFile(uint32_t home){
     return atlasFolder/("galaxy-stage-"+std::to_string(home)+".sav");
@@ -5179,8 +5254,7 @@ void exit(){
     requestedWildlife.reset();
     wildlifeDirty=false;
     nextWildlifeSetup=0;
-    nativeHerdSites.clear();
-    nativeHerdPlanet.reset();
+    galaxy_native_herds::reset();
     pendingNativeAppearance.reset();
     staffStarted=0;
     observedPlanet.reset();
@@ -5399,8 +5473,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
             requestedWildlife.reset();
             staffAfterLanding.reset();
             nextWildlifeSetup=0;
-            nativeHerdSites.clear();
-            nativeHerdPlanet.reset();
+            galaxy_native_herds::reset();
             pendingNativeAppearance.reset();
             restoreLandingSpecies();
             liftDeadline=nextLift=orbitSince=0;
@@ -5804,7 +5877,17 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
         return;
     }
     galaxy_wildlife_view::draw(device,viewer);
-    if(galaxy_surface::draw(device,viewer) && !reportedCreatureFrame){
+#ifdef SPORE_CORE_PLAYTEST
+    const auto request=folder/"lineage-layer.request";
+    const bool compare=populationView && galaxy_surface::cameraActive() &&
+        std::filesystem::exists(request) && game_window::captureTestLayer(device,folder/"lineage-before.bmp");
+#endif
+    const bool drewPopulation=galaxy_surface::draw(device,viewer);
+#ifdef SPORE_CORE_PLAYTEST
+    if(compare && drewPopulation && game_window::captureTestLayer(device,folder/"lineage-after.bmp"))
+        std::filesystem::remove(request);
+#endif
+    if(drewPopulation && !reportedCreatureFrame){
         reportedCreatureFrame=true;
         trace("atlas-colony-rendered");
     }
@@ -5839,6 +5922,18 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
         }
     }
     season_view::drawAtlas(device,layout(size.x,size.y),view);
+#ifdef SPORE_CORE_PLAYTEST
+    const auto hudRequest=folder/"lineage-hud.request";
+    if(const auto* world=selectedWorld();world && selected && view.title==world->name &&
+       view.outcome.find(stageName(world->lineage.stage))==0 && std::filesystem::exists(hudRequest)){
+        uint32_t planet=0;
+        unsigned stage=0;
+        if((std::ifstream(hudRequest)>>planet>>stage) && *selected==planet &&
+           stage==unsigned(world->lineage.stage) && game_window::captureTestLayer(device,folder/"lineage-hud.bmp")){
+            std::filesystem::remove(hudRequest);
+        }
+    }
+#endif
 }
 bool historyUsesNativeInput(){
     return (historyReady || historyDeadline) && native_menu::stockDialogOpen();

@@ -352,9 +352,11 @@ int main(){
     assert(!dry.consider(496.f));
     HabitatSite noOcean(0.f,true);
     assert(!noOcean.consider(500.f) && !noOcean.found());
-    assert(galaxy_stage::surfaceWaterLevel(500.f,100.f,.50f,.50f)==500.f);
-    assert(galaxy_stage::surfaceWaterLevel(500.f,100.f,.25f,.75f)==510.f);
-    assert(galaxy_stage::surfaceWaterLevel(500.f,100.f,.50f,.10f)==0.f);
+    const std::array<float,10> basin{.01f,.02f,.03f,.04f,.05f,.06f,.07f,.08f,.09f,.9f};
+    for(int tenth=0;tenth<=10;++tenth){
+        const float tide=galaxy_stage::shorelineHeight(basin,float(tenth)/10.f);
+        assert(std::count_if(basin.begin(),basin.end(),[tide](float h){return h<tide;})==tenth);
+    }
     assert(galaxy_stage::wildlifeZoom(26.f,1.f)<26.f);
     assert(galaxy_stage::wildlifeZoom(26.f,-60.f)==72.f);
     assert(galaxy_stage::wildlifeZoom(26.f,60.f)==9.f);

@@ -9,6 +9,9 @@ namespace App { class cViewer; }
 namespace native_galaxy {
 void init(const std::filesystem::path& directory);
 bool beginStage(bool onSurface=false);
+#ifdef SPORE_CORE_PLAYTEST
+void observeLineage(const std::filesystem::path& directory);
+#endif
 bool stageActive();
 bool historyUsesNativeInput();
 bool hasCampaign(uint32_t home);

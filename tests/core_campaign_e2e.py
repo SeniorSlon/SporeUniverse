@@ -34,6 +34,20 @@ def running():
 
 
 @contextmanager
+def profile_lock():
+    # All checkouts use the same Windows user profile and launcher DLL.
+    with (ATLAS.parent / "SporeLivingPlanet-e2e.lock").open("a+b") as lock:
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            raise RuntimeError("An isolated Spore playtest already owns the profile") from error
+        if running():
+            raise RuntimeError("Close Spore before switching test profiles")
+        yield
+
+
+@contextmanager
 def substitute(path, source, archive):
     backup = path.with_name(path.name + ".before-universe-e2e")
     if backup.exists():
@@ -101,8 +115,15 @@ class Run:
                 self.stop()
 
     def launch(self):
-        subprocess.Popen([str(KIT / "Spore ModAPI Launcher.exe"),
-                          f"-userDataDir:{self.output / 'creations'}/", "-w"], cwd=KIT)
+        creations = str(self.output / "creations")
+        if " " in creations:
+            # The launcher forwards -userDataDir to Spore without preserving its quotes.
+            short = ctypes.create_unicode_buffer(32768)
+            length = ctypes.windll.kernel32.GetShortPathNameW(creations, short, len(short))
+            if not 0 < length < len(short) or " " in short.value:
+                raise RuntimeError("Run the E2E from a path without spaces or enable Windows short paths")
+            creations = short.value
+        subprocess.Popen([str(KIT / "Spore ModAPI Launcher.exe"), f"-userDataDir:{creations}/", "-w"], cwd=KIT)
         d = Driver(None, ATLAS, time.monotonic() + 600)
         _, d.hwnd, d.pid = wait("Spore window", d.candidates, 90)[0]
         self.canvas = d
@@ -131,19 +152,26 @@ class Run:
 
     def load(self):
         checked_shortcuts = False
+        focused_slot_load = False
 
         def menu():
-            nonlocal checked_shortcuts
+            nonlocal checked_shortcuts, focused_slot_load
             if self.log.exists() and self.log.stat().st_size:
                 return True
             im = self.shot()
             # Skip the two startup logos within the existing slot-load timeout.
-            if all(max(im.getpixel(point)) < 20 for point in [(10, 10), (320, 215)]):
+            if all(max(im.getpixel(point)) < 20 for point in [(10, 10), (30, 500)]):
                 ea = min(im.getpixel((480, 140))) > 210 and min(im.getpixel((600, 270))) > 190
                 red, green, blue = im.getpixel((345, 250))
-                spore = red < 40 and green > 65 and blue > green + 35
+                spore = (red < 40 and green > 65 and blue > green + 35
+                         and min(im.getpixel((480, 270))) > 200)
                 if ea or spore:
-                    self.canvas.tap("ESC")
+                    if not checked_shortcuts:
+                        self.canvas.tap("ESC")
+                    elif not focused_slot_load:
+                        # The Spore logo also appears while a slot loads. Let this
+                        # second screen finish in the verified game window.
+                        focused_slot_load = self.focus()
                     return False
             # A fresh offline profile opens the optional account registration form.
             red, green, blue = im.getpixel((771, 87))
@@ -349,9 +377,7 @@ def main():
     if not __debug__:
         parser.error("Run with Python assertions enabled")
     (ROOT / "build").mkdir(exist_ok=True)
-    with (ROOT / "build/core-e2e.lock").open("a+b") as lock:
-        lock.seek(0)
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    with profile_lock():
         execute(fixture, args.replay_reload or args.after_decline, args.built_probe,
                 after_decline=args.after_decline is not None)
 

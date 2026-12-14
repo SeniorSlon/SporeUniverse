@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -171,10 +172,14 @@ inline float wildlifeZoom(float distance,float wheel){
     return std::clamp(distance*std::pow(.84f,wheel),9.f,72.f);
 }
 
-constexpr float surfaceWaterLevel(float nativeLevel,float altitudeRange,float nativeWater,float water){
-    constexpr float minimumOcean=.18f;
-    constexpr float waterAdjustment=.20f;
-    return water<minimumOcean?0.f:nativeLevel+(water-nativeWater)*altitudeRange*waterAdjustment;
+// Sorted samples represent equal areas on the globe. Midpoints put the coast
+// between neighboring samples rather than assigning a fixed height to a percentage.
+template<size_t N>
+float shorelineHeight(const std::array<float,N>& sorted,float coverage){
+    const size_t submerged=size_t(std::lround(std::clamp(coverage,0.f,1.f)*float(N)));
+    if(!submerged)return -1.f;
+    if(submerged==N)return 1.f;
+    return (sorted[submerged-1]+sorted[submerged])*.5f;
 }
 
 class HabitatSite {
