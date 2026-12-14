@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<mod displayName="Spore — Вселенная" unique="LivingPlanetStage" version="5.0.0"
+<mod displayName="Spore — Вселенная" unique="LivingPlanetStage" version="6.0.0"
      description="Исследуйте Вселенную после встречи со Стивом, заселяйте миры и наблюдайте за развитием жизни."
      installerSystemVersion="1.0.1.3" dllsBuild="2.5.559">
   <prerequisite>LivingPlanet.dll</prerequisite>

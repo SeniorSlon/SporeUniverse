@@ -101,12 +101,21 @@ class Run:
         self.canvas.click_point(px, py)
 
     def load(self):
+        checked_shortcuts = False
+
         def menu():
+            nonlocal checked_shortcuts
             if self.log.exists() and self.log.stat().st_size:
                 return True
             im = self.shot()
             red, green, _ = im.getpixel((658, 158))
             if red > 130 and green < 105:
+                if not checked_shortcuts:
+                    self.canvas.tap("F8")
+                    self.canvas.tap("F9")
+                    checked_shortcuts = True
+                    print("Checked archive shortcuts before loading the slot", flush=True)
+                    return False
                 self.click(658, 158)
                 time.sleep(.6)
                 self.click(590, 291)

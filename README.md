@@ -8,7 +8,7 @@
 
 ## Перед установкой
 
-Для версии **5.0.0** нужны Windows-версия **Spore: Galactic Adventures** и [Spore ModAPI Launcher Kit](https://launcherkit.sporecommunity.com/). В комплект мода входит 32-битная DLL для Spore ModAPI и Direct3D 9. Запуск Windows-версии игры на Linux через Wine или Proton и на macOS через Wine или CrossOver пока не проверен. Для отчёта о совместимости укажите, появился ли этап в игре после запуска через ModAPI Launcher.
+Для версии **6.0.0** нужны Windows-версия **Spore: Galactic Adventures** и [Spore ModAPI Launcher Kit](https://launcherkit.sporecommunity.com/). В комплект мода входит 32-битная DLL для Spore ModAPI и Direct3D 9. Запуск Windows-версии игры на Linux через Wine или Proton и на macOS через Wine или CrossOver пока не проверен. Для отчёта о совместимости укажите, появился ли этап в игре после запуска через ModAPI Launcher.
 
 ## Установка
 

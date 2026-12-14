@@ -1803,7 +1803,7 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
                 native_menu::setWheelStatus(native_menu::WheelStatus::Ready);
                 logLaunch("wheel-boot-failed");
             }
-        }else if(pressed[VK_F7] && !native_galaxy::stageActive())enter(false);
+        }
         return;
     }
     const auto manager=GameModeManager.GetCameraManager();
@@ -1838,7 +1838,7 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
         }
         if(life.beat()==lp::Beat::Chart){life.cancelChart();return;}
     }
-    if(pressed[VK_F7] || pressed[VK_ESCAPE]){
+    if(pressed[VK_ESCAPE]){
         const bool backToGalaxy=fromStageWheel;
         exit();
         if(backToGalaxy)returnToGalaxy();

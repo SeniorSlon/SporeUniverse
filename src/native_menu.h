@@ -3,13 +3,11 @@
 #include <iosfwd>
 
 namespace native_menu {
-enum class Entry {None, NewGame, Continue, Legacy, SolarStage};
-void update(bool show, bool hasSave, bool hasLegacy=false);
+enum class Entry {None, SolarStage};
+void update(bool show);
 void remove();
 bool available();
 bool ready();
-bool selectorOpen();
-bool shortcut(Entry);
 Entry takeEntry();
 bool takeStart();
 bool stageWheelOpen();
@@ -35,8 +33,6 @@ SolarReturnStep advanceSolarReturn(SolarReturnStep previous,bool saveCampaign);
 bool dismissSolarTutorial(bool offeredOptOut);
 enum class WheelStatus { Ready, Starting, Locked, Unavailable };
 void setWheelStatus(WheelStatus);
-bool bounds(float& x, float& y, float& width, float& height);
-bool bounds(Entry, float& x, float& y, float& width, float& height);
 bool pointerDown(float x,float y,int clientWidth,int clientHeight);
 bool pointerUp(float x,float y,int clientWidth,int clientHeight);
 void cancelPointer();
