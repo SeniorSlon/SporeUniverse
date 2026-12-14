@@ -37,4 +37,8 @@ Give the PR a title that names the change, for example “Restore the selected s
 
 Update both player guides when changing controls, mechanics, installation or saves. Add a note under “Не выпущено” (Unreleased) in the changelog. Keep personal saves, diagnostic DLLs and test output out of the change.
 
+Name the outcome in the commit subject, for example “Restore the selected star after a save error”. If the reason for the change is hard to infer from the diff, explain it in the commit body. A fix and the test that reproduces the bug can go in the same commit.
+
+Describe what players will notice in the changelog. For example, “At 10% water, the ocean now covers about a tenth of the planet.” If a release affects saves, say first whether players can continue an existing campaign. Put build and test details in the PR description or contributor guide.
+
 For game C++ changes, run `build.cmd candidate` on the revision under review. Include the reported commit SHA and release DLL SHA-256 in the PR. If the Launcher Kit is unavailable, mention it so the owner can verify the build before merging. During development, use the shortest relevant playtest or checkpoint. Before releasing progression or save changes, the owner runs the full seed-to-Space scenario, selects the SemVer number and publishes the release. [Release process](docs/releases.md) · [License](LICENSE)

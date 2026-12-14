@@ -28,6 +28,12 @@ def check(root, tag=None, package=None):
     if tag is not None:
         if tag != f"v{version}":
             raise ValueError(f"Requested {tag}, but ModInfo.xml declares {version}")
+        for filename, label in (("README.md", "Версия"), ("README.en.md", "Version")):
+            lines = (root / filename).read_text(encoding="utf-8").splitlines()
+            versions = [line[len(label) + 1:] for line in lines if line.startswith(label + " ")]
+            if versions != [version]:
+                found = ", ".join(versions) or "(missing)"
+                raise ValueError(f"{filename}: expected {version}, found {found}")
         unreleased = notes.index("## Не выпущено") + 1
         heading = next((i for i in range(unreleased, len(notes)) if notes[i].startswith("## ")), len(notes))
         if any(line.strip() for line in notes[unreleased:heading]):
@@ -53,11 +59,13 @@ def check(root, tag=None, package=None):
 
 def candidate_revision():
     def git(*args):
-        return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+        return subprocess.check_output(["git", *args], cwd=ROOT).rstrip(b"\r\n")
 
+    if git("rev-parse", "--show-prefix"):
+        raise ValueError("Candidate build requires the mod's own Git checkout or worktree.")
     if git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"):
         raise ValueError("Candidate build needs a clean checkout. Use a separate checkout of the PR commit.")
-    return git("rev-parse", "HEAD")
+    return git("rev-parse", "HEAD").decode("ascii")
 
 
 def build_candidate():
