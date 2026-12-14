@@ -38,8 +38,14 @@ if not exist "%SDK%\.git" git clone https://github.com/Spore-Community/Spore-Mod
 git -C "%SDK%" checkout -q 721b87f46f3673d8fd0cf4380655b1b7e54bd969 || exit /b 1
 if not exist "%SDK%\lib\Release\SporeModAPIBase.lib" msbuild "%SDK%\Spore ModAPI\Spore ModAPI.vcxproj" /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143 /m:3 /v:quiet || exit /b 1
 set "EA=%SDK%\EASTL-3.02.01"
+set "LP_DLL=LivingPlanet.dll"
+set "LP_PROBE="
+if /i "%1"=="core-e2e" (
+    set "LP_DLL=LivingPlanet-core-e2e.dll"
+    set "LP_PROBE=/DSPORE_CORE_PLAYTEST"
+)
 pushd build
-cl /nologo /LD /MD /EHsc /std:c++17 /utf-8 /O2 /Gy /DNOMINMAX /DWIN32_LEAN_AND_MEAN /D_CRT_SECURE_NO_WARNINGS /wd4828 /I"%SDK%\Spore ModAPI" /I"%EA%\include" /I"%EA%\test\packages\EABase\include\Common" /I"%EA%\test\packages\EAAssert\include" /I"%EA%\test\packages\EAStdC\include" /I"%SDK%\Detours\include" "..\.deps\Spore-ModAPI\Spore ModAPI\SourceCode\Allocator.cpp" ..\src\native_menu.cpp ..\src\native_solar.cpp ..\src\native_galaxy.cpp ..\src\galaxy_planet_native.cpp ..\src\galaxy_planet_preview.cpp ..\src\galaxy_surface.cpp ..\src\galaxy_wildlife_view.cpp ..\src\galaxy_universe.cpp ..\src\space_skin.cpp ..\src\season.cpp ..\src\season_view.cpp ..\src\season_camera.cpp ..\src\season_runtime.cpp ..\src\mod.cpp ..\src\game_window.cpp ..\src\scene.cpp ..\src\fauna.cpp ..\src\terrain3d.cpp /Fe:LivingPlanet.dll /link /OPT:REF /OPT:ICF /LIBPATH:"%SDK%\lib\Release" /LIBPATH:"%SPORE_LAUNCHER%\coreLibs" SporeModAPIBase.lib SporeModAPI.lib d3d9.lib d3dcompiler.lib gdi32.lib user32.lib winmm.lib shell32.lib comctl32.lib windowscodecs.lib ole32.lib
+cl %LP_PROBE% /nologo /LD /MD /EHsc /std:c++17 /utf-8 /O2 /Gy /DNOMINMAX /DWIN32_LEAN_AND_MEAN /D_CRT_SECURE_NO_WARNINGS /wd4828 /I"%SDK%\Spore ModAPI" /I"%EA%\include" /I"%EA%\test\packages\EABase\include\Common" /I"%EA%\test\packages\EAAssert\include" /I"%EA%\test\packages\EAStdC\include" /I"%SDK%\Detours\include" "..\.deps\Spore-ModAPI\Spore ModAPI\SourceCode\Allocator.cpp" ..\src\native_menu.cpp ..\src\native_solar.cpp ..\src\native_galaxy.cpp ..\src\galaxy_planet_native.cpp ..\src\galaxy_planet_preview.cpp ..\src\galaxy_surface.cpp ..\src\galaxy_wildlife_view.cpp ..\src\galaxy_universe.cpp ..\src\space_skin.cpp ..\src\season.cpp ..\src\season_view.cpp ..\src\season_camera.cpp ..\src\season_runtime.cpp ..\src\mod.cpp ..\src\game_window.cpp ..\src\scene.cpp ..\src\fauna.cpp ..\src\terrain3d.cpp /Fe:%LP_DLL% /link /OPT:REF /OPT:ICF /LIBPATH:"%SDK%\lib\Release" /LIBPATH:"%SPORE_LAUNCHER%\coreLibs" SporeModAPIBase.lib SporeModAPI.lib d3d9.lib d3dcompiler.lib gdi32.lib user32.lib winmm.lib shell32.lib comctl32.lib windowscodecs.lib ole32.lib
 set "LP_RESULT=%errorlevel%"
 popd
 exit /b %LP_RESULT%

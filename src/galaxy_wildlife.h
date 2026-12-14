@@ -341,7 +341,7 @@ inline void tick(State& state,food::State& web,float quality,float seconds,Resul
         }
 
         animal.behavior=Behavior::Roaming;
-        const float turn=animal.id%2?.8f:-.8f;
+        const float turn=(animal.id%2)!=0 ? .8f : -.8f;
         animal.heading=std::remainder(animal.heading+turn*seconds,2.f*sessionPi);
         Position target=position(animal);
         target.x+=std::cos(animal.heading);
