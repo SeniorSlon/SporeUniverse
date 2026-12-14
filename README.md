@@ -33,7 +33,7 @@
 
 ## Как помочь
 
-Приветствуются отчёты об игре, переводы и исправления. [Руководство для участников](https://github.com/SeniorSlon/SporeUniverse/blob/main/CONTRIBUTING.md) · [Журнал изменений](https://github.com/SeniorSlon/SporeUniverse/blob/main/CHANGELOG.md)
+Приветствуются отчёты об игре, переводы и исправления. [Сообщить об ошибке](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=bug.yml) · [Предложить улучшение](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=feature.yml) · [Руководство для участников](https://github.com/SeniorSlon/SporeUniverse/blob/main/CONTRIBUTING.md) · [Журнал изменений](https://github.com/SeniorSlon/SporeUniverse/blob/main/CHANGELOG.md)
 
 ## Лицензия
 

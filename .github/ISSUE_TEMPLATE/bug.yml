@@ -1,0 +1,40 @@
+name: Ошибка / Bug
+description: Опишите одно воспроизводимое отклонение. Report one problem you can reproduce.
+body:
+- type: input
+  id: version
+  attributes:
+    label: Версия мода / Mod version
+    description: Номер релиза или коммит сборки. Release number or build commit.
+  validations:
+    required: true
+- type: input
+  id: environment
+  attributes:
+    label: Игра и окружение / Game and environment
+    description: Издание Spore, ОС, загрузчик, другие моды. Spore edition, OS, launcher and other mods.
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: Шаги / Steps to reproduce
+    description: С какого этапа начать и что нажать? Для Стива укажите первый или повторный визит и ответ. Give
+      the starting stage and actions. For Steve, include the visit and choice.
+  validations:
+    required: true
+- type: textarea
+  id: result
+  attributes:
+    label: Ожидание и результат / Expected and actual result
+    description: Что должно было произойти и что вы увидели? What did you expect and what happened?
+  validations:
+    required: true
+- type: textarea
+  id: evidence
+  attributes:
+    label: Дополнительно / Supporting evidence
+    description: Можно приложить кадр или фрагмент лога без личных данных. Optionally attach a screenshot or a redacted
+      log excerpt.
+  validations:
+    required: false

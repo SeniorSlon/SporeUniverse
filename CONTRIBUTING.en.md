@@ -4,6 +4,12 @@
 
 Bug reports, playtests on other saves, translations and code changes are welcome. Small fixes can go straight to a pull request. For a new mechanic or save-format change, discuss the intended player experience in an [issue](https://github.com/SeniorSlon/SporeUniverse/issues) first.
 
+## Issues and proposals
+
+Search existing issues first. Open one topic per issue and use a title that names the action and outcome, for example “Reloading the Universe slot returns to Space”. You can write in English or Russian.
+
+Use [Bug report](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=bug.yml) for an observed fault and [Feature request](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=feature.yml) to describe a use case and the outcome you want. For other topics, choose [Open a blank issue](https://github.com/SeniorSlon/SporeUniverse/issues/new). You can reference the public Segeld fixture by name instead of uploading a personal profile.
+
 ## Report a bug
 
 Include the mod version, game edition, operating system, launcher and other active mods. Describe the starting state, steps, expected outcome and observed result. For Steve, tell us whether this was a first or repeat visit, which answer you chose and what happened after reloading the slot. A screenshot or short clip of the first unexpected result helps. Check media and logs for personal information before posting.
@@ -27,6 +33,8 @@ The [Segeld test slot](tests/fixtures/segeld) starts in Space before the first e
 
 ## Submit a pull request
 
-Give an example of the original issue, the outcome after your change, the commands you ran and what you observed in-game. Update both player guides when changing controls, mechanics, installation or saves. Add a note under “Не выпущено” (Unreleased) in the changelog. Keep personal saves, diagnostic DLLs and test output out of the change.
+Give the PR a title that names the change, for example “Restore the selected star after reload”. Keep one purpose per PR and link the issue when one exists. Fill in the PR template with the observed result of each relevant check. Docs-only changes can cite the pages and links checked. The publisher merges after the required GitHub Actions check passes.
+
+Update both player guides when changing controls, mechanics, installation or saves. Add a note under “Не выпущено” (Unreleased) in the changelog. Keep personal saves, diagnostic DLLs and test output out of the change.
 
 Maintainers review the final diff and select the SemVer release number. SeniorSlon Publisher publishes the public snapshot and release. [Release process](docs/releases.md) · [License](LICENSE)
