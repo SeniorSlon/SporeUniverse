@@ -5,8 +5,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
+from tools import check_release
 from tools.check_release import ROOT, check
 
 
@@ -18,6 +20,8 @@ class ReleaseChecks(unittest.TestCase):
         self.manifest = self.root / "ModInfo.xml"
         self.template = (ROOT / "ModInfo.xml").read_text(encoding="utf8")
         self.set_version("4.8.43")
+        (self.root / "README.md").write_text("Версия 4.8.43\n", encoding="utf8")
+        (self.root / "README.en.md").write_text("Version 4.8.43\n", encoding="utf8")
         self.notes = self.root / "CHANGELOG.md"
         self.notes.write_text("## Не выпущено\n\n## 4.8.43\n\n- Fix repeat entry.\n", encoding="utf8")
         build = self.root / "build"
@@ -65,6 +69,16 @@ class ReleaseChecks(unittest.TestCase):
     def test_release(self):
         self.assertEqual(check(self.root, "v4.8.43", self.package), "4.8.43")
 
+    def test_stale_player_guide(self):
+        for filename, label in (("README.md", "Версия"), ("README.en.md", "Version")):
+            with self.subTest(filename=filename):
+                guide = self.root / filename
+                guide.write_text(f"{label} 4.8.42", encoding="utf8")
+                with self.assertRaises(ValueError) as error:
+                    check(self.root, "v4.8.43")
+                self.assertEqual(str(error.exception), f"{filename}: expected 4.8.43, found 4.8.42")
+                guide.write_text(f"{label} 4.8.43", encoding="utf8")
+
     def test_noncanonical_version(self):
         for version in ["4.08.43", "4.8", "4.8.43.0", "4.8.43-preview"]:
             with self.subTest(version=version):
@@ -106,3 +120,24 @@ class ReleaseChecks(unittest.TestCase):
             archive.writestr("surprise.txt", b"extra")
         with self.assertRaises(ValueError):
             check(self.root, package=self.package)
+
+class CandidateCheckout(unittest.TestCase):
+    def test_checkout_worktree_and_nested_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "Мод"
+            linked = Path(tmp) / "Рабочая копия"
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                            "commit", "--no-gpg-sign", "--allow-empty", "-qm", "fixture"], cwd=repo, check=True)
+            subprocess.run(["git", "worktree", "add", "-q", "--detach", linked], cwd=repo, check=True)
+            head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo).decode("ascii").strip()
+            for root in (repo, linked):
+                with self.subTest(root=root), patch.object(check_release, "ROOT", root):
+                    self.assertEqual(check_release.candidate_revision(), head)
+
+            nested = repo / "Копия"
+            nested.mkdir()
+            with patch.object(check_release, "ROOT", nested), patch.object(subprocess, "run", wraps=subprocess.run) as run:
+                with self.assertRaisesRegex(ValueError, "own Git checkout"):
+                    check_release.build_candidate()
+                self.assertFalse(any(call.args[0][0] == "cmd" for call in run.call_args_list))
