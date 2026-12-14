@@ -58,6 +58,38 @@ struct NativeClimate {
     float temperature,atmosphere,waterLevel,materialWater;
 };
 std::optional<NativeClimate> nativeClimate;
+using TerrainHeights=std::array<float,4096>;
+std::optional<TerrainHeights> heights;
+const Terrain::cTerrainMapSet* sampledMap=nullptr;
+void refreshWaterShader(){
+    auto* planet=Simulator::cPlanetModel::Get();
+    if(planet && planet->mpTerrain.get()==terrain.get() && planet->mpSphere)
+        planet->mpSphere->PrepareShaderData();
+}
+#ifdef SPORE_CORE_PLAYTEST
+bool holdFlatHeights=false;
+#endif
+bool sampleHeights(const Terrain::cTerrainMapSet& map){
+    if(heights && sampledMap==&map)return true;
+    if(!std::isfinite(map.mAltitudeRange) || map.mAltitudeRange<=0.f)return false;
+    TerrainHeights samples;
+    for(size_t i=0;i<samples.size();++i){
+        const float z=1.f-(float(i)+.5f)*(2.f/float(samples.size()));
+        const float radial=std::sqrt(std::max(0.f,1.f-z*z));
+        const float angle=float(i)*2.39996323f;
+        float h=map.GetHeight({radial*std::cos(angle),radial*std::sin(angle),z});
+#ifdef SPORE_CORE_PLAYTEST
+        if(holdFlatHeights)h=map.mPlanetRadius;
+#endif
+        if(!std::isfinite(h) || h<=0.f)return false;
+        samples[i]=(h-map.mPlanetRadius)/map.mAltitudeRange;
+    }
+    std::sort(samples.begin(),samples.end());
+    if(samples.front()==samples.back())return false; // Native loading placeholder.
+    heights=samples;
+    sampledMap=&map;
+    return true;
+}
 IModelWorldPtr models;
 IAnimWorldPtr animations;
 ILightingWorldPtr lighting;
@@ -113,8 +145,9 @@ public:
 Vector3 projectGround(const Vector3& position){
     const auto direction=position.Normalized();
     const auto map=terrain->GetTerrainMapSet();
-    const float radius=map?map->mPlanetRadius:500.f;
-    return terrain->Raycast(direction*(radius*2.f),direction*-1.f);
+    if(!map)return {};
+    const float height=map->GetHeight(direction);
+    return std::isfinite(height) && height>0.f?direction*height:Vector3{};
 }
 void sampleAnimals(unsigned population){
     constexpr uint32_t walk=0x02e6ea7d;
@@ -174,11 +207,12 @@ void place(float dt,unsigned population){
         const auto speed=animal.branch?cellPopulation.branches[*animal.branch].speed:0;
         const float angle=float(i)*2.39996f+clock*(.27f+.015f*float(i))*(1.f+.08f*float(speed));
         const float range=(6.f+float(i)*3.f)*(1.f-.2f*foragingBlend);
-        auto point=projectGround(feedingCenter+(east*std::sin(angle)+north*std::cos(angle))*range);
-        if(point.Dot(point)<1.f || point.Length()<seaLevel){
-            if(model->IsVisible())models->SetInWorld(model,false);
-            animal.shown=false;
-            continue;
+        const auto offset=feedingCenter-site+(east*std::sin(angle)+north*std::cos(angle))*range;
+        auto point=site;
+        // Shorten the stride on a narrow island so the herd stays on its dry slope.
+        for(float stride=1.f;stride>=.125f;stride*=.5f){
+            const auto sample=projectGround(site+offset*stride);
+            if(sample.Dot(sample)>1.f && sample.Length()>seaLevel){point=sample;break;}
         }
         const auto vertical=point.Normalized();
         const auto forward=(east*std::cos(angle)-north*std::sin(angle)).Normalized();
@@ -508,6 +542,9 @@ std::optional<Subject> pick(float x,float y){
     return nearest;
 }
 std::optional<Stage> shownStage(){return renderedStage;}
+bool climateAppliedTo(const Terrain::cTerrainMapSet& map){
+    return nativeClimate && sampledMap==&map;
+}
 bool prepareNative(Terrain::ITerrain* current){
     const auto* map=current?current->GetTerrainMapSet():nullptr;
     if(!map || !map->mMaps[int(Terrain::TerrainMapIndex::HeightMap)] || map->mPlanetRadius<=1.f)return false;
@@ -517,19 +554,27 @@ bool prepareNative(Terrain::ITerrain* current){
     borrowedTerrain=true;
     return true;
 }
-void applyClimate(galaxy_ecology::Climate climate,float nativeWater,float water){
-    if(!borrowedTerrain || !terrain)return;
+#ifdef SPORE_CORE_PLAYTEST
+void holdFlatHeightSamples(bool hold){holdFlatHeights=hold;}
+#endif
+bool applyClimate(galaxy_ecology::Climate climate,float water){
+    if(!borrowedTerrain || !terrain)return false;
     auto* map=terrain->GetTerrainMapSet();
     auto* material=terrain->GetTerrainStateManager();
-    if(!map || !material)return;
+    if(!map || !material || !sampleHeights(*map))return false;
     if(!nativeClimate)nativeClimate=NativeClimate{material->mMaterial.mTemperatureScore,
         material->mMaterial.mAtmosphereReciprocalScore,map->mWaterLevel,material->mWaterLevel};
     material->mMaterial.mTemperatureScore=climate.temperature;
     material->mMaterial.mAtmosphereReciprocalScore=1.f-climate.atmosphere;
-    const float delta=(water-nativeWater)*.20f;
-    map->mWaterLevel=std::clamp(nativeClimate->waterLevel+delta,-1.f,1.f);
-    material->mWaterLevel=std::clamp(nativeClimate->materialWater+delta,-1.f,1.f);
+    const float level=std::clamp(galaxy_stage::shorelineHeight(*heights,water),-1.f,1.f);
+    const float materialLevel=nativeClimate->materialWater+(level-nativeClimate->waterLevel);
+    if(map->mWaterLevel!=level || material->mWaterLevel!=materialLevel){
+        map->mWaterLevel=level;
+        material->mWaterLevel=materialLevel;
+        refreshWaterShader();
+    }
     seaLevel=map->GetWaterHeight();
+    return true;
 }
 void restoreClimate(){
     if(!terrain || !nativeClimate)return;
@@ -542,6 +587,9 @@ void restoreClimate(){
         material->mMaterial.mAtmosphereReciprocalScore=nativeClimate->atmosphere;
         material->mWaterLevel=nativeClimate->materialWater;
     }
+    refreshWaterShader();
+    heights.reset();
+    sampledMap=nullptr;
     nativeClimate.reset();
 }
 Entry enterCells(float temperature,float water,const galaxy_selection::Ecosystem& population,unsigned food){
@@ -581,22 +629,26 @@ Entry enter(const ResourceKey& key,unsigned population,galaxy_evolution::Stage s
             bool focusOnEntry,const ResourceKey& excludedResident){
     if(observing)return Entry::Ready;
     auto* manager=GameModeManager.GetCameraManager();
-    if(!key.instanceID || !manager || !terrain)return Entry::Unavailable;
+    if(!key.instanceID)return Entry::MissingModels;
+    if(!manager)return Entry::CameraUnavailable;
+    if(!terrain)return Entry::MissingTerrain;
     const auto* map=terrain->GetTerrainMapSet();
-    if(!map)return Entry::Unavailable;
+    if(!map)return Entry::MissingTerrain;
     seaLevel=map->GetWaterHeight();
-    if(!std::isfinite(seaLevel))return Entry::Unavailable;
+    if(!std::isfinite(seaLevel))return Entry::MissingTerrain;
     galaxy_stage::HabitatSite habitat(seaLevel,false);
-    constexpr int samples=96;
-    for(int i=0;i<samples;++i){
-        const float z=1.f-(float(i)+.5f)*(2.f/float(samples));
-        const float radial=std::sqrt(std::max(0.f,1.f-z*z));
-        const Vector3 direction{radial*std::cos(float(i)*2.39996f),radial*std::sin(float(i)*2.39996f),z};
-        const auto point=projectGround(direction);
-        const float radius=point.Length();
-        if(habitat.consider(radius))site=point;
-    }
-    if(!habitat.found())return habitat.hasTerrain()?Entry::NoHabitat:Entry::Unavailable;
+    const auto sampleLand=[&](int samples){
+        for(int i=0;i<samples;++i){
+            const float z=1.f-(float(i)+.5f)*(2.f/float(samples));
+            const float radial=std::sqrt(std::max(0.f,1.f-z*z));
+            const Vector3 direction{radial*std::cos(float(i)*2.39996f),radial*std::sin(float(i)*2.39996f),z};
+            const auto point=projectGround(direction);
+            if(habitat.consider(point.Length()))site=point;
+        }
+    };
+    sampleLand(96);
+    if(!habitat.found())sampleLand(4096);
+    if(!habitat.found())return habitat.hasTerrain()?Entry::NoHabitat:Entry::MissingTerrain;
     up=site.Normalized();
     east=up.Cross(std::abs(up.z)>.85f?Vector3{0,1,0}:Vector3{0,0,1}).Normalized();
     north=up.Cross(east);
@@ -604,7 +656,7 @@ Entry enter(const ResourceKey& key,unsigned population,galaxy_evolution::Stage s
         models=ModelManager.CreateWorld(worldId,"Galaxy Colony");
         lighting=LightingManager.CreateLightingWorld(worldId);
         animations=AnimManager.CreateWorld(u"Galaxy Colony");
-        if(!models || !lighting || !animations || !animations->SetModelWorld(models.get()))return Entry::Unavailable;
+        if(!models || !lighting || !animations || !animations->SetModelWorld(models.get()))return Entry::MissingScene;
         lighting->SetLightingState(id("CreatureEditor"));
         models->SetLightingWorld(lighting.get(),0,false);
         models->SetActive(true);
@@ -619,10 +671,12 @@ Entry enter(const ResourceKey& key,unsigned population,galaxy_evolution::Stage s
     yaw=.45f;pitch=stage>=Stage::Tribe?.65f:.35f;
     distance=stage>=Stage::Tribe?40.f:32.f;
     clock=0.f;
-    if(focusOnEntry && !manager->SetActiveCameraByID(cameraId))return Entry::Unavailable;
+    if(focusOnEntry && !manager->SetActiveCameraByID(cameraId))return Entry::CameraUnavailable;
     place(0.f,population);
+    if(std::none_of(animals.begin(),animals.end(),[](const Creature& animal){return animal.actor.get()!=nullptr;}))
+        return Entry::MissingModels;
     return std::any_of(animals.begin(),animals.end(),[](const Creature& animal){return animal.shown;})?
-        Entry::Ready:Entry::Unavailable;
+        Entry::Ready:Entry::NoVisiblePlacement;
 }
 void update(float dt,float dragX,float dragY,float wheel,unsigned population){
     if(!observing)return;

@@ -185,6 +185,9 @@ bool bmp(IDirect3DDevice9* d,const std::filesystem::path& file){
  copy->UnlockRect();out.close();return bool(out);
 }
 }
+#ifdef SPORE_CORE_PLAYTEST
+bool captureTestLayer(IDirect3DDevice9* device,const std::filesystem::path& file){return bmp(device,file);}
+#endif
 Position pointer(){return input.position;}
 Position clientSize(){
  RECT bounds{};

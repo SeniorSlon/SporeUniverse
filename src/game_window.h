@@ -23,5 +23,8 @@ void zoomOutOneStep();
 void zoomInOneStep();
 void cancelNativeSetup();
 void read(bool (&held)[256], bool (&pressed)[256]);
+#ifdef SPORE_CORE_PLAYTEST
+bool captureTestLayer(IDirect3DDevice9*,const std::filesystem::path& file);
+#endif
 void captureRequestedFrame(IDirect3DDevice9*, const std::filesystem::path& directory);
 }

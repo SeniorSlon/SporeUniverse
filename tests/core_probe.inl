@@ -7,6 +7,7 @@ static void observeCore(const std::filesystem::path& dir,uint32_t mode){
     if(dir.empty() || now<next)return;
     next=now+100;
     if(mode!=kGameSpace){previous.clear();return;}
+    native_galaxy::observeLineage(dir);
     auto* home=Simulator::GetPlayerHomePlanet();
     auto* star=Simulator::GetActiveStarRecord();
     if(!home || !star)return;
@@ -40,7 +41,9 @@ static void observeCore(const std::filesystem::path& dir,uint32_t mode){
     std::filesystem::remove(request);
     auto* manager=Simulator::cStarManager::Get();
     if(!manager)return;
-    if(command=="stars"){
+    if(command=="atlas" && !native_galaxy::stageActive()){
+        native_galaxy::beginStage();
+    }else if(command=="stars"){
         std::ofstream out(dir/"stars.tmp");
         out<<std::hexfloat;
         for(const auto& sector:manager->mStarRecordGrid)for(const auto& record:sector){

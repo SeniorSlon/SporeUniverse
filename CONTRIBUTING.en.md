@@ -33,8 +33,8 @@ The [Segeld test slot](tests/fixtures/segeld) starts in Space before the first e
 
 ## Submit a pull request
 
-Give the PR a title that names the change, for example “Restore the selected star after reload”. Keep one purpose per PR and link the issue when one exists. Fill in the PR template with the observed result of each relevant check. Docs-only changes can cite the pages and links checked. The publisher merges after the required GitHub Actions check passes.
+Give the PR a title that names the change, for example “Restore the selected star after reload”. Keep one purpose per PR and link the issue when one exists. Fill in the PR template with the observed result of each relevant check. Docs-only changes can cite the pages and links checked. Push the branch to your fork and open a PR against the project’s `main`. The project owner reviews the final diff and merges after checks pass. If you add commits, report results for the updated revision.
 
 Update both player guides when changing controls, mechanics, installation or saves. Add a note under “Не выпущено” (Unreleased) in the changelog. Keep personal saves, diagnostic DLLs and test output out of the change.
 
-Maintainers review the final diff and select the SemVer release number. SeniorSlon Publisher publishes the public snapshot and release. [Release process](docs/releases.md) · [License](LICENSE)
+For game C++ changes, run `build.cmd candidate` on the revision under review. Include the reported commit SHA and release DLL SHA-256 in the PR. If the Launcher Kit is unavailable, mention it so the owner can verify the build before merging. During development, use the shortest relevant playtest or checkpoint. Before releasing progression or save changes, the owner runs the full seed-to-Space scenario, selects the SemVer number and publishes the release. [Release process](docs/releases.md) · [License](LICENSE)

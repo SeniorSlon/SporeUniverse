@@ -6,10 +6,10 @@
 #include "galaxy_selection.h"
 struct ResourceKey;
 namespace App { class cViewer; }
-namespace Terrain { class ITerrain; }
+namespace Terrain { class ITerrain; class cTerrainMapSet; }
 namespace Graphics { class Model; }
 namespace galaxy_surface {
-enum class Entry { Ready, NoHabitat, Unavailable };
+enum class Entry { Ready, NoHabitat, Unavailable, WaitingForTerrain, WaitingForHeights, MissingTerrain, MissingScene, MissingModels, NoVisiblePlacement, CameraUnavailable };
 struct Subject {
     unsigned slot,branch;
     bool cell;
@@ -25,7 +25,11 @@ void setCellPopulation(const galaxy_selection::Ecosystem&,unsigned food);
 void setLandPopulation(const galaxy_selection::Ecosystem&,const ResourceKey& excludedResident);
 void setLandForaging(bool fed);
 bool prepareNative(Terrain::ITerrain*);
-void applyClimate(galaxy_ecology::Climate climate,float nativeWater,float water);
+bool climateAppliedTo(const Terrain::cTerrainMapSet& map);
+#ifdef SPORE_CORE_PLAYTEST
+void holdFlatHeightSamples(bool hold);
+#endif
+bool applyClimate(galaxy_ecology::Climate climate,float water);
 void restoreClimate();
 std::optional<galaxy_evolution::Stage> shownStage();
 Entry enter(const ResourceKey& species,unsigned population,galaxy_evolution::Stage,const galaxy_selection::Ecosystem*,

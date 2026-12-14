@@ -7,6 +7,8 @@
 
 <!-- Укажите команду или действия в игре и фактический результат. Для переходов и сохранений опишите также отмену или повторную загрузку. Give the command or playtest steps and result. For stage or save changes, include cancellation or reload. For docs, list the pages or links checked. -->
 
+<!-- Для игрового C++ приложите вывод build.cmd candidate: SHA коммита и SHA-256 DLL. For game C++ attach the candidate build result for the latest PR revision. -->
+
 ## Что осталось проверить / Remaining checks
 
 <!-- Если нужна проверка сопровождающего, назовите конкретный сценарий. Otherwise delete this section. -->

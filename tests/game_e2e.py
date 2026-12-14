@@ -206,10 +206,16 @@ class BackgroundCanvas(Desktop):
         try:
             earliest = pending.stat().st_mtime_ns
             # On Windows rename fails if an existing request owns this mailbox.
-            try:
-                pending.rename(request)
-            except FileExistsError:
-                raise RuntimeError("Another unconsumed capture.request is present.") from None
+            until = min(self.deadline, time.monotonic() + 12)
+            while True:
+                try:
+                    pending.rename(request)
+                    break
+                except FileExistsError:
+                    self.check_target()
+                    if time.monotonic() >= until:
+                        raise TimeoutError("Spore capture mailbox remained busy") from None
+                    time.sleep(.025)
             published = True
             until = min(self.deadline, time.monotonic() + 12)
             issue = "the renderer has not written the requested BMP"
@@ -243,7 +249,7 @@ FIELDS = """tick event active rendered clock phase target selected shore distanc
 
 
 class Campaign:
-    def __init__(self, output):
+    def __init__(self, output, pid=None):
         self.root = Path(os.environ["LOCALAPPDATA"]) / "SporeLivingPlanet"
         self.output = output
         output.mkdir(parents=True, exist_ok=True)
@@ -253,7 +259,7 @@ class Campaign:
         self.last = None
         self.start = time.monotonic()
         self.deadline = self.start + 1500
-        self.canvas = BackgroundCanvas(None, self.root, self.deadline)
+        self.canvas = BackgroundCanvas(pid, self.root, self.deadline)
         self.notes = []
         self.finished_gameplay = None
         self.speed = 1
@@ -524,10 +530,11 @@ class Campaign:
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--pid", type=int, help="Reuse the specified Spore test process")
     parser.add_argument("--form",type=int,choices=(1,2),default=1)
     parser.add_argument("--fresh",action="store_true",help="Use new-sector entry, retaining all old slots")
     args=parser.parse_args()
-    run=Campaign(args.output)
+    run=Campaign(args.output,args.pid)
     try:
         run.tour(args.form,args.fresh)
     except Exception as error:

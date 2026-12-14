@@ -1,5 +1,7 @@
 # Spore Universe
 
+Version 6.0.3
+
 [Русский](https://github.com/SeniorSlon/SporeUniverse/blob/main/README.md) · **English**
 
 Accept Steve’s invitation at the galactic core to continue your Space campaign in Universe with its stars and history. Seed a planet’s oceans and follow life from the first cells to settlements and expeditions.
@@ -26,6 +28,14 @@ You need the Windows edition of **Spore: Galactic Adventures** and the [Spore Mo
 ## Your first experiment
 
 Open a star system and select a rocky world with water from orbit. Check **Состав планеты** (Planet composition) for a baseline. Choose **Посеять клетки** (Seed cells), resume time with **Продолжить время**, and check the population again after a few generations. [Terraforming, evolution and settlements](https://github.com/SeniorSlon/SporeUniverse/blob/main/docs/mechanics.en.md)
+
+If the ocean view says **Мало воздуха** (Low atmosphere), return to orbit, open **Терраформирование** (Terraforming) and raise **Атмосфера** (Atmosphere) to at least 32%. Resume time.
+
+When built-in cells first reach land, the editor opens with the land form of their lineage. Change its paint and confirm with the green check mark, or cancel to keep the original appearance.
+
+In the planet overview, Water sets the approximate fraction of the whole surface covered by ocean. Individual hemispheres can differ.
+
+After the cells reach land, choose **К существам** (View creatures) to see their descendants. If the terrain is still loading, stay on the surface until the herd appears. If the coast is flooded, pause time, open **Терраформирование** (Terraforming) and lower **Вода** (Water) one step at a time until land appears. A nest needs dry ground above the shoreline. **Суша** (Land) counts the entire land population of the lineage.
 
 ## Save and back up your campaign
 
