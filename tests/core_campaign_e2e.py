@@ -137,6 +137,14 @@ class Run:
             if self.log.exists() and self.log.stat().st_size:
                 return True
             im = self.shot()
+            # Skip the two startup logos within the existing slot-load timeout.
+            if all(max(im.getpixel(point)) < 20 for point in [(10, 10), (320, 215)]):
+                ea = min(im.getpixel((480, 140))) > 210 and min(im.getpixel((600, 270))) > 190
+                red, green, blue = im.getpixel((345, 250))
+                spore = red < 40 and green > 65 and blue > green + 35
+                if ea or spore:
+                    self.canvas.tap("ESC")
+                    return False
             # A fresh offline profile opens the optional account registration form.
             red, green, blue = im.getpixel((771, 87))
             if red > 170 and max(green, blue) < 120 and im.getpixel((472, 96))[2] > 150:
@@ -274,6 +282,9 @@ class Run:
         wait("native save acknowledgement", saved)
         self.click(610, 304)
         self.stop()
+        self.after_decline(home, before)
+
+    def after_decline(self, home, before):
         self.start()
         self.until("saved campaign and Staff of Life", lambda s: s[:2] == ["map", "1"] and s[5] == home and int(s[6]) > 0)
         self.space_ready()
@@ -319,9 +330,16 @@ class Run:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture", nargs="?", type=Path, default=ROOT / "tests/fixtures/segeld")
-    parser.add_argument("--replay-reload", type=Path, metavar="RUN",
+    replay = parser.add_mutually_exclusive_group()
+    replay.add_argument("--after-decline", type=Path, metavar="RUN",
+                        help="Resume an archived run saved after declining Steve")
+    replay.add_argument("--replay-reload", type=Path, metavar="RUN",
                         help="Check only the final reload using a copy of an archived run and its diagnostic DLL")
+    parser.add_argument("--built-probe", action="store_true",
+                        help="Use the probe just compiled by release-check.cmd")
     args = parser.parse_args()
+    if args.built_probe and (args.replay_reload or args.after_decline):
+        parser.error("Checkpoint runs use the DLL from the selected archive")
     fixture = args.fixture.resolve()
     for item in ["Spore/Games/Game0/Segeld.spo", "history.png"]:
         if not (fixture / item).is_file():
@@ -334,23 +352,31 @@ def main():
     with (ROOT / "build/core-e2e.lock").open("a+b") as lock:
         lock.seek(0)
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        execute(fixture, args.replay_reload)
+        execute(fixture, args.replay_reload or args.after_decline, args.built_probe,
+                after_decline=args.after_decline is not None)
 
 
-def execute(fixture, replay=None):
+def execute(fixture, replay=None, built_probe=False, *, after_decline=False):
     profile = fixture / "Spore"
     atlas = None
     dll = ROOT / "build/LivingPlanet-core-e2e.dll"
     if replay is None:
-        subprocess.run(["cmd", "/c", "build.cmd", "core-e2e"], cwd=ROOT, check=True)
+        if built_probe:
+            if not dll.is_file():
+                raise FileNotFoundError(dll)
+        else:
+            subprocess.run(["cmd", "/c", "build.cmd", "core-e2e"], cwd=ROOT, check=True)
     else:
         profile, atlas, dll = replay / "Spore", replay / "SporeLivingPlanet", replay / "LivingPlanet.dll"
         before = set((replay / "before.tsv").read_text().splitlines())
-        first = (replay / "session-1.log").read_text().splitlines()[0].split()
-        home = first[5]
-        if (len(before) <= 1000 or not home.isdecimal() or not (atlas / f"galaxy-stage-{home}.sav").is_file()
+        rows = (replay / "session-1.log").read_text().splitlines()
+        if not rows or len(rows[0].split()) != 7:
+            raise ValueError("Missing campaign identity in the archived session log")
+        home = rows[0].split()[5]
+        if (len(before) <= 1000 or not home.isdecimal() or not atlas.is_dir()
+                or (not after_decline and not (atlas / f"galaxy-stage-{home}.sav").is_file())
                 or not (profile / "Games/Game0/Segeld.spo").is_file() or not dll.is_file()):
-            raise ValueError("Replay requires an archived Segeld run that reached the Universe checkpoint")
+            raise ValueError("Incomplete archived Segeld run for the requested checkpoint")
     if running():
         raise RuntimeError("Close Spore before switching test profiles")
     output = ROOT / "build/core-e2e" / time.strftime("%Y%m%d-%H%M%S")
@@ -359,6 +385,8 @@ def execute(fixture, replay=None):
         (output / "creations").mkdir()
     else:
         shutil.copytree(replay / "creations", output / "creations")
+        for name in ("before.tsv", "session-1.log"):
+            shutil.copyfile(replay / name, output / name)
     run = Run(output, fixture)
     with ExitStack() as stack:
         for path, source in [(PROFILE, profile), (ATLAS, atlas),
@@ -368,6 +396,8 @@ def execute(fixture, replay=None):
         try:
             if replay is None:
                 run.run()
+            elif after_decline:
+                run.after_decline(home, before)
             else:
                 run.verify_reload(home, before)
         except Exception:

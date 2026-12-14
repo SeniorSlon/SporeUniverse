@@ -1,0 +1,25 @@
+name: Предложение / Feature request
+description: Предложите улучшение игрового сценария или проекта. Suggest a gameplay or project improvement.
+body:
+- type: textarea
+  id: scenario
+  attributes:
+    label: Сценарий / Use case
+    description: Что вы хотите сделать и что мешает сейчас? What are you trying to do and what gets in the way?
+  validations:
+    required: true
+- type: textarea
+  id: outcome
+  attributes:
+    label: Желаемый результат / Desired outcome
+    description: Как игрок или участник поймёт, что изменение работает? How would a player or contributor tell it
+      works?
+  validations:
+    required: true
+- type: textarea
+  id: alternatives
+  attributes:
+    label: Варианты / Alternatives
+    description: Какие варианты уже пробовали? What alternatives have you considered?
+  validations:
+    required: false

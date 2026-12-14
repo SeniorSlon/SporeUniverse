@@ -33,7 +33,7 @@ Use **Сохранить** (Save) in the atlas and confirm the native Spore save
 
 ## Contribute
 
-Playtest reports, translations and patches are welcome. [Contribution guide](https://github.com/SeniorSlon/SporeUniverse/blob/main/CONTRIBUTING.en.md) · [Changelog](https://github.com/SeniorSlon/SporeUniverse/blob/main/CHANGELOG.md)
+Playtest reports, translations and patches are welcome. [Report a bug](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=bug.yml) · [Suggest a feature](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=feature.yml) · [Contribution guide](https://github.com/SeniorSlon/SporeUniverse/blob/main/CONTRIBUTING.en.md) · [Changelog](https://github.com/SeniorSlon/SporeUniverse/blob/main/CHANGELOG.md)
 
 ## License
 
