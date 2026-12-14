@@ -32,14 +32,6 @@ constexpr uint32_t galleryAnchor=0x010ed852;
 // The permanent Galaxy rail ends at y=259 at the 28-unit reference
 // row height. GGE also installs an unpositioned version of the same row
 // near its logo, so its rectangle cannot anchor a visible accessory.
-constexpr float railLeft=8.f;
-constexpr float belowAdventures=267.f;
-constexpr float referenceRowHeight=28.f;
-constexpr uint32_t buttonIDs[]={
-    id("LivingPlanetStageButton"),id("LivingPlanetNewGame"),
-    id("LivingPlanetContinue"),id("LivingPlanetLegacy")
-};
-IWindowPtr host,play,adventures;
 // Stage controls in Galactic Adventures' GGENewGameFlowUIv1-EP1.
 constexpr uint32_t spaceStage=0x053f0707,civStage=0x053f06fc;
 constexpr int stageWheelRow=4;
@@ -73,12 +65,9 @@ void clearWheel(){
     }
     wheelSpace=nullptr;
 }
-std::array<IWindowPtr,4> buttons;
-bool expanded=false, toggleRequested=false, canContinue=false, canLegacy=false;
 Entry pending=Entry::None;
 int pressedRow=-1;
 
-int index(Entry entry){return static_cast<int>(entry);}
 Math::Point midpoint(const Math::Rectangle& rect){
     return {(rect.x1+rect.x2)*.5f,(rect.y1+rect.y2)*.5f};
 }
@@ -97,9 +86,6 @@ bool visible(IWindow* window){
 IWindow* mainWindow(){
     auto* manager=IWindowManager::Get();
     return manager?manager->GetMainWindow():nullptr;
-}
-float rowHeight(IWindow& row) {
-    return std::clamp(row.GetRealArea().GetHeight(),24.f,62.f);
 }
 IWindow* windowAt(Math::Point point){
     auto* manager=IWindowManager::Get();
@@ -145,32 +131,11 @@ bool modalOpen(){
     if(root)IWindow::ExecuteHierarchy(root,checkDialog,&open);
     return open;
 }
-bool allowed(int row){
-    switch(static_cast<Entry>(row)){
-    case Entry::None: return true;
-    case Entry::NewGame: return true;
-    case Entry::Continue: return canContinue;
-    case Entry::Legacy: return canLegacy;
-    case Entry::SolarStage: return false;
-    }
-    return false;
-}
-bool queue(int row) {
-    if(row==0){
-        toggleRequested=true;
-    }else if(allowed(row)){
-        pending=static_cast<Entry>(row);
-    }else return false;
-    return true;
-}
 bool onMessage(IWindow*, const Message& message) {
     if(!message.IsType(kMsgButtonClick))return false;
     if(wheelButton && (message.IsSource(wheelButton.get()) || message.IsSource(wheelLabel.get()))){
         pending=Entry::SolarStage;return true;
     }
-    if(!available() || modalOpen())return false;
-    for(int row=0;row<int(buttons.size());++row)
-        if(message.IsSource(buttons[row].get()) && visible(buttons[row].get()))return queue(row);
     return false;
 }
 constexpr const char16_t* universeName(){return u"Вселенная";}
@@ -479,61 +444,6 @@ void updateSaveCard(IWindow& root){
     }
     restoreSaveCard();
 }
-bool install(IWindow* root){
-    auto* activePlay=galleryRow(root,playRow);
-    auto* activeAdventure=galleryRow(root,adventuresRow);
-    if(!activePlay || !activeAdventure)return false;
-    auto* anchor=root->FindWindowByID(galleryAnchor);
-    auto* parent=anchor?anchor->GetParent():nullptr;
-    if(!visible(parent))parent=activePlay->GetParent();
-    // Nested rail panels sometimes end at the expansion button and clip new rows.
-    // Choose a visible ancestor large enough for the complete selector.
-    const float scale=rowHeight(*activePlay)/referenceRowHeight;
-    const float required=(belowAdventures+4*referenceRowHeight+12.f)*scale;
-    while(parent && parent!=root && parent->GetRealArea().GetHeight()<required)parent=parent->GetParent();
-    if(!parent)return false;
-    host=parent;
-    play=activePlay;
-    adventures=activeAdventure;
-    constexpr const char16_t* labels[]={u"Архив кампаний",u"Новая игра",u"Продолжить",u"Прежний выпуск 2.1.0"};
-    for(int row=0;row<int(buttons.size());++row){
-        buttons[row]=makeButton(*host,*play,buttonIDs[row],labels[row]);
-        if(!buttons[row]){remove();return false;}
-    }
-    return true;
-}
-void layout() {
-    const auto& first=play->GetRealArea();
-    const float height=rowHeight(*play);
-    const float scale=height/referenceRowHeight;
-    const float width=std::max(196.f*scale,first.GetWidth());
-    float y=belowAdventures*scale;
-    for(int row=0;row<int(buttons.size());++row){
-        auto& button=buttons[row];
-        const bool show=row==0 || (expanded && allowed(row));
-        if(button->IsVisible()!=show)button->SetVisible(show);
-        if(!show)continue;
-        const float x=(railLeft+(row==0?0.f:12.f))*scale;
-        const Math::Rectangle rect(x,y,x+width,y+height);
-        const auto& old=button->GetArea();
-        if(old.x1!=rect.x1 || old.y1!=rect.y1 || old.x2!=rect.x2 || old.y2!=rect.y2)
-            button->SetArea(rect);
-        y+=height+4.f*scale;
-    }
-}
-bool ownsPoint(int row,Math::Point point) {
-    auto* button=buttons[row].get();
-    if(!visible(button) || !contains(button->GetRealArea(),point))return false;
-    auto* top=windowAt(point);
-    if(inBranch(button,top))return true;
-    // Galaxies with a full-size decorative window can return a container even
-    // when the new row is painted in front. Never hijack a different button.
-    if(top && (object_cast<IButton>(top) || object_cast<IDialog>(top)))return false;
-    if(!hitStockRow(play.get()) && !hitStockRow(adventures.get()))return false;
-    if(!top || inBranch(top,button))return true;
-    const char* name=top->GetComponentName();
-    return name && std::strcmp(name,"Window")==0 && inBranch(mainWindow(),top);
-}
 Math::Point toUi(float x,float y,int width,int height){
     const auto& area=mainWindow()->GetRealArea();
     return {area.x1+x*area.GetWidth()/width,area.y1+y*area.GetHeight()/height};
@@ -542,8 +452,6 @@ int rowAt(float x,float y,int width,int height) {
     if(width<=0 || height<=0 || !available())return -1;
     auto p=toUi(x,y,width,height);
     if(wheelHit(p))return stageWheelRow;
-    if(modalOpen())return -1;
-    for(int row=0;row<int(buttons.size());++row)if(ownsPoint(row,p))return row;
     return -1;
 }
 }
@@ -551,40 +459,20 @@ int rowAt(float x,float y,int width,int height) {
 void remove() {
     clearWheel();
     restoreSaveCard();
-    for(auto& button:buttons){
-        if(button && button->GetParent())button->GetParent()->RemoveWindow(button.get());
-        button=nullptr;
-    }
-    play=nullptr;adventures=nullptr;host=nullptr;
-    expanded=false;toggleRequested=false;canContinue=false;canLegacy=false;
     pending=Entry::None;pressedRow=-1;
 }
-void update(bool show,bool hasSave,bool hasLegacy){
+void update(bool show){
     if(!show){remove();return;}
     auto* root=mainWindow();
     if(!root){remove();return;}
-    if(host && (!inBranch(root,host.get()) || !visible(play.get()) || !visible(adventures.get())))remove();
     updateWheel(root);
     updateSaveCard(*root);
-    if(!buttons[0] && !install(root))return;
-    canContinue=hasSave;canLegacy=hasLegacy;
-    if(toggleRequested){
-        toggleRequested=false;
-        expanded=!expanded;
-    }
-    layout();
 }
-bool available(){return mainWindow() && (visible(wheelButton.get()) || (visible(buttons[0].get()) && visible(play.get())));}
+
+bool available(){return visible(wheelButton.get());}
 bool ready(){
-    return visible(buttons[0].get()) && available() && !modalOpen() &&
-        ownsPoint(0,midpoint(buttons[0]->GetRealArea()));
-}
-bool selectorOpen(){return available() && expanded;}
-bool shortcut(Entry entry){
-    if(entry==Entry::None || !available() || modalOpen())return false;
-    // Gallery activation is independent of the hover hit of our specific row.
-    if(!hitStockRow(play.get()) && !hitStockRow(adventures.get()) && !ready())return false;
-    return queue(index(entry));
+    auto* root=mainWindow();
+    return root && !modalOpen() && hitStockRow(galleryRow(root,playRow));
 }
 Entry takeEntry(){
     const auto current=pending;
@@ -1130,24 +1018,6 @@ bool dismissSolarTutorial(bool offeredOptOut){
     activateStockButton(search.answer);
     return true;
 }
-bool bounds(Entry entry,float& x,float& y,float& width,float& height){
-    int row=index(entry);
-    if(row<0 || row>=int(buttons.size()) || !visible(buttons[row].get()))return false;
-    const auto rect=buttons[row]->GetRealArea();
-    auto* root=mainWindow();
-    if(!root)return false;
-    const auto& area=root->GetRealArea();
-    const auto client=game_window::clientSize();
-    if(area.GetWidth()<=0 || area.GetHeight()<=0)return false;
-    const float sx=client.x>0?client.x/area.GetWidth():1.f;
-    const float sy=client.y>0?client.y/area.GetHeight():1.f;
-    x=(rect.x1-area.x1)*sx;y=(rect.y1-area.y1)*sy;
-    width=rect.GetWidth()*sx;height=rect.GetHeight()*sy;
-    return width>0 && height>0;
-}
-bool bounds(float& x,float& y,float& width,float& height){
-    return bounds(Entry::None,x,y,width,height);
-}
 bool pointerDown(float x,float y,int width,int height){
     pressedRow=rowAt(x,y,width,height);
     return pressedRow>=0;
@@ -1156,7 +1026,7 @@ bool pointerUp(float x,float y,int width,int height){
     const int original=pressedRow;pressedRow=-1;
     if(original<0 || rowAt(x,y,width,height)!=original)return false;
     if(original==stageWheelRow){pending=Entry::SolarStage;return true;}
-    return queue(original);
+    return false;
 }
 void cancelPointer(){pressedRow=-1;}
 }

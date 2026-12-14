@@ -8,7 +8,7 @@ Spore Universe continues the Space stage. Pick a planet, seed its oceans and fol
 
 ## Before you install
 
-Version **5.0.0** requires the Windows edition of **Spore: Galactic Adventures** and the [Spore ModAPI Launcher Kit](https://launcherkit.sporecommunity.com/). The mod ships a 32-bit DLL that uses Spore ModAPI and Direct3D 9. Running the Windows game on Linux through Wine or Proton, or on macOS through Wine or CrossOver, has yet to be tested. If you report a compatibility result, include whether the stage appeared in the game when launched through the ModAPI Launcher.
+Version **6.0.0** requires the Windows edition of **Spore: Galactic Adventures** and the [Spore ModAPI Launcher Kit](https://launcherkit.sporecommunity.com/). The mod ships a 32-bit DLL that uses Spore ModAPI and Direct3D 9. Running the Windows game on Linux through Wine or Proton, or on macOS through Wine or CrossOver, has yet to be tested. If you report a compatibility result, include whether the stage appeared in the game when launched through the ModAPI Launcher.
 
 ## Installation
 
