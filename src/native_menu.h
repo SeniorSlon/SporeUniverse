@@ -10,6 +10,9 @@ bool available();
 bool ready();
 Entry takeEntry();
 bool takeStart();
+#ifdef SPORE_CORE_PLAYTEST
+void writeWheelState(std::ostream& out);
+#endif
 bool stageWheelOpen();
 bool launchSpaceOnSelectedStar();
 enum class SetupAction { None, Defaults, Name, Next };

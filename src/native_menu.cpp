@@ -481,6 +481,25 @@ Entry takeEntry(){
 }
 bool takeStart(){return takeEntry()!=Entry::None;}
 bool stageWheelOpen(){return visible(wheelSpace.get());}
+#ifdef SPORE_CORE_PLAYTEST
+void writeWheelState(std::ostream& out){
+    auto* root=mainWindow();
+    if(!root)return;
+    if(available()){
+        out<<"wheel "<<wheelSpace->IsEnabled();
+        return;
+    }
+    if(ready()){out<<"gallery";return;}
+    if(!visible(saveCard.stage.get()))return;
+    const auto key=savedPlanetKey(saveCard.name);
+    const auto label=saveCard.stage->GetCaption();
+    if(key && label){
+        const bool branded=std::u16string_view(label)==universeName() &&
+            visible(saveCard.icon.get()) && saveCard.icon->GetDrawable()!=saveCard.stockIcon.get();
+        out<<"card "<<(branded?"universe":"stock")<<' '<<*key;
+    }
+}
+#endif
 void setWheelStatus(WheelStatus status){
     if(!visible(wheelLabel.get()))return;
     static constexpr const char16_t* captions[]={universeName(),u"Запуск…",u"Нужно открыть «Космос»",u"Откройте колесо снова"};

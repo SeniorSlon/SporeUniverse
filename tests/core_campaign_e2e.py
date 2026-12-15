@@ -1,7 +1,9 @@
 """Local Steve encounter regression on the Segeld fixture (Windows)."""
 import argparse
+import _winapi
 from contextlib import ExitStack, contextmanager
 import ctypes
+from ctypes import wintypes
 from pathlib import Path
 import os
 import msvcrt
@@ -47,11 +49,22 @@ def profile_lock():
         yield
 
 
+def require_external_archive(archive, path):
+    for protected in (path, path.with_name(path.name + ".before-universe-e2e"),
+                      path.with_name(path.name + ".after-universe-e2e")):
+        if archive.resolve().is_relative_to(protected.resolve()):
+            raise ValueError(f"Choose an output directory outside {protected}")
+
+
 @contextmanager
-def substitute(path, source, archive):
+def substitute(path, source, archive, *, launch_stopped):
+    require_external_archive(archive, path)
     backup = path.with_name(path.name + ".before-universe-e2e")
+    staged = path.with_name(path.name + ".after-universe-e2e")
     if backup.exists():
         raise RuntimeError(f"Interrupted run: restore {backup} before starting")
+    if staged.exists():
+        raise RuntimeError(f"Previous test archive retained at {staged}; move it before starting")
     existed = path.exists()
     if existed:
         path.rename(backup)
@@ -64,12 +77,117 @@ def substitute(path, source, archive):
             shutil.copyfile(source, path)
         yield
     finally:
-        if running():
-            raise RuntimeError(f"Game still running. Backup retained at {backup}")
+        if not launch_stopped() or running():
+            recovery = f"Original retained at {backup}." if existed else f"Test data retained at {path}."
+            raise RuntimeError(f"Test launch has not stopped. Close the launcher and Spore before recovery. {recovery}")
         if path.exists():
-            shutil.move(str(path), archive)
+            path.rename(staged)
         if existed:
             backup.rename(path)
+        if staged.exists():
+            try:
+                shutil.move(staged, archive)
+            except OSError as error:
+                raise RuntimeError(f"Could not archive test data; it remains at {staged}") from error
+
+
+class JobAccounting(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_longlong) for name in
+                ("user_time", "kernel_time", "period_user_time", "period_kernel_time")] + [
+                    (name, wintypes.DWORD) for name in
+                    ("page_faults", "total_processes", "active_processes", "terminated_processes")]
+
+
+class JobBasicLimits(ctypes.Structure):
+    _fields_ = [
+        ("process_time", ctypes.c_longlong), ("job_time", ctypes.c_longlong),
+        ("flags", wintypes.DWORD), ("min_working_set", ctypes.c_size_t), ("max_working_set", ctypes.c_size_t),
+        ("active_process_limit", wintypes.DWORD), ("affinity", ctypes.c_size_t),
+        ("priority_class", wintypes.DWORD), ("scheduling_class", wintypes.DWORD),
+    ]
+
+
+class JobExtendedLimits(ctypes.Structure):
+    _fields_ = [
+        ("basic", JobBasicLimits), ("io_counters", ctypes.c_ulonglong * 6),
+        ("process_memory_limit", ctypes.c_size_t), ("job_memory_limit", ctypes.c_size_t),
+        ("peak_process_memory", ctypes.c_size_t), ("peak_job_memory", ctypes.c_size_t),
+    ]
+
+
+class LaunchJob:
+    """Start the launcher in a Windows job before it can create Spore."""
+
+    def __init__(self, args, cwd):
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        kernel.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel.SetInformationJobObject.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, ctypes.POINTER(JobExtendedLimits), wintypes.DWORD]
+        kernel.SetInformationJobObject.restype = wintypes.BOOL
+        kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        kernel.AssignProcessToJobObject.restype = wintypes.BOOL
+        kernel.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+        kernel.IsProcessInJob.restype = wintypes.BOOL
+        kernel.ResumeThread.argtypes = [wintypes.HANDLE]
+        kernel.ResumeThread.restype = wintypes.DWORD
+        kernel.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        kernel.TerminateJobObject.restype = wintypes.BOOL
+        kernel.QueryInformationJobObject.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, ctypes.POINTER(JobAccounting), wintypes.DWORD, ctypes.c_void_p]
+        kernel.QueryInformationJobObject.restype = wintypes.BOOL
+        self.kernel = kernel
+        self.handle = kernel.CreateJobObjectW(None, None)
+        if not self.handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            limits = JobExtendedLimits()
+            limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if not kernel.SetInformationJobObject(
+                    self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):  # JobObjectExtendedLimitInformation
+                raise ctypes.WinError(ctypes.get_last_error())
+            # CREATE_SUSPENDED prevents any child from escaping assignment.
+            process, thread, _, _ = _winapi.CreateProcess(
+                args[0], subprocess.list2cmdline(args), None, None, False, 0x4, None, str(cwd),
+                subprocess.STARTUPINFO())
+            try:
+                if not kernel.AssignProcessToJobObject(self.handle, process) or kernel.ResumeThread(thread) != 1:
+                    raise ctypes.WinError(ctypes.get_last_error())
+            except BaseException:
+                _winapi.TerminateProcess(process, 1)
+                raise
+            finally:
+                _winapi.CloseHandle(thread)
+                _winapi.CloseHandle(process)
+        except BaseException:
+            _winapi.CloseHandle(self.handle)
+            raise
+
+    def contains(self, pid):
+        try:
+            # PROCESS_QUERY_INFORMATION is enough to check job membership.
+            process = _winapi.OpenProcess(0x0400, False, pid)
+        except OSError:
+            return False
+        try:
+            member = wintypes.BOOL()
+            return bool(self.kernel.IsProcessInJob(process, self.handle, ctypes.byref(member)) and member.value)
+        finally:
+            _winapi.CloseHandle(process)
+
+    def empty(self):
+        accounting = JobAccounting()
+        # JobObjectBasicAccountingInformation
+        if not self.kernel.QueryInformationJobObject(
+                self.handle, 1, ctypes.byref(accounting), ctypes.sizeof(accounting), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return accounting.active_processes == 0
+
+    def stop(self):
+        if not self.kernel.TerminateJobObject(self.handle, 1):
+            raise ctypes.WinError(ctypes.get_last_error())
+        wait("isolated launcher and game exit", self.empty)
+        _winapi.CloseHandle(self.handle)
 
 
 class Run:
@@ -77,6 +195,7 @@ class Run:
         self.output = output
         self.fixture = fixture
         self.canvas = None
+        self.job = None
         self.log = ATLAS / "core-state.log"
 
     def focus(self):
@@ -115,6 +234,8 @@ class Run:
                 self.stop()
 
     def launch(self):
+        if self.job or running():
+            raise RuntimeError("Close Spore before starting the isolated launch")
         creations = str(self.output / "creations")
         if " " in creations:
             # The launcher forwards -userDataDir to Spore without preserving its quotes.
@@ -123,19 +244,24 @@ class Run:
             if not 0 < length < len(short) or " " in short.value:
                 raise RuntimeError("Run the E2E from a path without spaces or enable Windows short paths")
             creations = short.value
-        subprocess.Popen([str(KIT / "Spore ModAPI Launcher.exe"), f"-userDataDir:{creations}/", "-w"], cwd=KIT)
+        self.job = LaunchJob([str(KIT / "Spore ModAPI Launcher.exe"), f"-userDataDir:{creations}/", "-w"], KIT)
         d = Driver(None, ATLAS, time.monotonic() + 600)
-        _, d.hwnd, d.pid = wait("Spore window", d.candidates, 90)[0]
+        _, d.hwnd, d.pid = wait(
+            "Spore window in the isolated launch", lambda: [row for row in d.candidates() if self.job.contains(row[2])],
+            90)[0]
         self.canvas = d
         self.focus()
         print("Waiting for fixture slot", flush=True)
 
     def stop(self):
-        if self.canvas and running():
-            self.canvas.check_target()
-            subprocess.run(["taskkill", "/pid", str(self.canvas.pid), "/f"], check=True)
+        if self.job:
+            self.job.stop()
+            self.job = None
             wait("Spore exit", lambda: not running())
         self.canvas = None
+
+    def launch_stopped(self):
+        return self.job is None
 
     def shot(self):
         return self.canvas.image().resize((960, 540))
@@ -417,7 +543,7 @@ def execute(fixture, replay=None, built_probe=False, *, after_decline=False):
     with ExitStack() as stack:
         for path, source in [(PROFILE, profile), (ATLAS, atlas),
                              (KIT / "mLibs/LivingPlanet.dll", dll)]:
-            stack.enter_context(substitute(path, source, output / path.name))
+            stack.enter_context(substitute(path, source, output / path.name, launch_stopped=run.launch_stopped))
         (ATLAS / "e2e.flag").touch()
         try:
             if replay is None:
