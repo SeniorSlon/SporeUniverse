@@ -50,3 +50,9 @@
 На собственный исходный код SporeUniverse распространяется MIT. Правообладатель — SeniorSlon. [Текст лицензии](https://github.com/SeniorSlon/SporeUniverse/blob/main/LICENSE).
 
 При сборке DLL используется код Spore ModAPI, включая аллокатор под GPL-3.0-or-later. К сторонним компонентам применяются лицензии их авторов. Графика и ресурсы игры исключены из разрешения MIT на исходный код. [Исходники используемой версии SDK](https://github.com/Spore-Community/Spore-ModAPI/tree/721b87f46f3673d8fd0cf4380655b1b7e54bd969).
+
+## Поддержка проекта
+
+Мод бесплатный, исходный код открыт. Если проект вам понравился, можете угостить автора кофе.
+
+[![Поддержать автора](https://img.shields.io/badge/%E2%98%95%20%D0%9F%D0%BE%D0%B4%D0%B4%D0%B5%D1%80%D0%B6%D0%B0%D1%82%D1%8C%20%D0%B0%D0%B2%D1%82%D0%BE%D1%80%D0%B0-FFDD00?style=for-the-badge)](https://pay.cloudtips.ru/p/ec67def6)

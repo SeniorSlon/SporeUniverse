@@ -48,3 +48,9 @@ Playtest reports, translations and patches are welcome. [Report a bug](https://g
 ## License
 
 SeniorSlon’s original source code is available under the [MIT license](https://github.com/SeniorSlon/SporeUniverse/blob/main/LICENSE). The DLL uses Spore ModAPI code, including an allocator licensed under GPL-3.0-or-later. Third-party components retain their respective licenses. Game assets and artwork are outside the MIT grant for the source code. [SDK revision used by this build](https://github.com/Spore-Community/Spore-ModAPI/tree/721b87f46f3673d8fd0cf4380655b1b7e54bd969)
+
+## Support the project
+
+The mod is free and open source. If you enjoyed it, you can buy the author a coffee.
+
+[![Buy the author a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20the%20author%20a%20coffee-FFDD00?style=for-the-badge)](https://pay.cloudtips.ru/p/ec67def6)
