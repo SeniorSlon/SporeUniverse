@@ -2,7 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <d3d9.h>
+struct IDirect3DDevice9;
 
 namespace App { class cViewer; }
 

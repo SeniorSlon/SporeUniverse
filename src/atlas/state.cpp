@@ -1,0 +1,111 @@
+#include "state.h"
+
+namespace native_galaxy::detail {
+std::filesystem::path folder,saveFile;
+std::map<uint32_t,World> atlas;
+std::map<Graphics::Model*,ModelPtr> hiddenSettlementModels;
+std::optional<uint32_t> diplomacyCursor;
+std::set<uint32_t> surveyedSystems;
+std::set<uint32_t> queuedSystems;
+std::deque<Survey> surveys;
+std::map<uint32_t,Math::Vector3> systemPositions;
+std::set<std::pair<uint32_t,uint32_t>> contacts;
+std::vector<Galaxy> galaxies;
+std::map<Sector,unsigned> sectorCounts;
+std::vector<cStarRecordPtr> galaxyRoots;
+bool galaxyRootsReady=false;
+uint32_t activeGalaxy=0;
+size_t universeSelection=0;
+std::optional<unsigned> pickedGalaxy,clickedGalaxy,pickedStar,clickedStar;
+galaxy_universe::Camera universeCamera{galaxy_stage::universeTravel},starCamera;
+std::vector<galaxy_universe::Star> starChart;
+std::filesystem::path atlasFolder;
+bool universeOpen=false;
+bool terraforming=false;
+std::optional<uint32_t> campaign,selected;
+std::optional<EditorVisit> editor;
+std::optional<PlanetDraft> planetDraft;
+std::vector<InventoryEntry> planetInventory;
+InventoryTab inventoryTab=InventoryTab::Species;
+std::optional<uint32_t> inventoryWorld;
+std::optional<InventoryPreview> inventoryPreview;
+std::wstring inventoryFeedback;
+size_t inventoryPage=0;
+std::optional<uint32_t> attachedSystem;
+std::optional<uint32_t> appliedPlanetDesign;
+ResourceKey species;
+ecology::Traits traits;
+season_view::AtlasView view;
+SpaceContext previousContext=SpaceContext::None;
+std::wstring notice,lastNotice,regionalNotice;
+ULONGLONG noticeExpires=0;
+bool visible=false,open=false,playing=false,saveBlocked=false,separate=false,leaving=false;
+season_view::AtlasOverlay overlay=season_view::AtlasOverlay::None;
+ULONGLONG historyDeadline=0;
+bool historyReady=false,historyClosePressed=false;
+bool openingUniverse=false;
+std::optional<uint32_t> checkedHome;
+ILayerPtr hudLease;
+int hudFlags=0;
+bool viewingColony=false;
+bool borrowedSurface=false,resumedSurface=false;
+std::optional<uint32_t> resumePlanet;
+ULONGLONG resumePlanetDeadline=0,nextResumeNavigation=0;
+std::optional<LandingSpecies> landingSpecies;
+cPlanetRecordPtr upgradedTribePlanet;
+eastl::vector<Simulator::cTribeData*> formerTribeSites;
+bool leaveAfterLift=false;
+bool populationView=false;
+std::optional<galaxy_surface::Entry> populationUnavailable;
+const wchar_t* populationFailure(galaxy_surface::Entry entry){
+    using galaxy_surface::Entry;
+    switch(entry){
+    case Entry::WaitingForTerrain:
+    case Entry::WaitingForHeights:
+    case Entry::MissingTerrain:return L"Рельеф планеты пока недоступен для наблюдения.";
+    case Entry::NoHabitat:return L"Суша не найдена. В терраформировании уменьши воду, чтобы обнажить берег.";
+    case Entry::MissingScene:return L"Не удалось открыть сцену наблюдения за существами.";
+    case Entry::MissingModels:return L"Не удалось показать модели наземной линии.";
+    case Entry::NoVisiblePlacement:return L"Стадо не удалось разместить на выбранном участке суши.";
+    case Entry::CameraUnavailable:return L"Камера наблюдения за существами недоступна.";
+    default:return L"Обзор популяции недоступен.";
+    }
+}
+ResourceKey observedSpecies;
+ULONGLONG surfaceReadySince=0;
+std::optional<uint32_t> landingTarget;
+ULONGLONG landingDeadline=0,landingSurfaceSince=0;
+ULONGLONG liftDeadline=0;
+ULONGLONG nextLift=0;
+ULONGLONG orbitSince=0;
+std::optional<uint32_t> staffPlanet;
+std::optional<uint32_t> staffAfterLanding;
+std::optional<ResourceKey> requestedWildlife;
+bool wildlifeDirty=false;
+ULONGLONG nextWildlifeSetup=0;
+std::optional<NativeAppearanceUpdate> pendingNativeAppearance;
+ULONGLONG staffStarted=0;
+std::optional<uint32_t> busterConfirmation;
+std::optional<uint32_t> busterAfterLift;
+std::optional<galaxy_stage::SettlementRefresh> settlementAfterLift;
+std::optional<galaxy_stage::SettlementRefresh> attemptedSettlementRefresh;
+std::optional<CityProfileRetry> cityProfileRetry;
+std::optional<OrbitalBlast> orbitalBlast;
+std::vector<cStarRecordPtr> nearbyStars;
+size_t starIndex=0;
+bool reportedCreatureFrame=false;
+std::optional<SurfaceFlight> surfaceFlight;
+std::optional<PlanetOverview> planetOverview;
+float orbitYaw=.85f,orbitPitch=.39f,orbitZoom=1.f;
+std::optional<uint32_t> wildlifeSubject;
+FocusKind focusKind=FocusKind::Animal;
+std::optional<uint32_t> pickedPlanet,clickedPlanet;
+std::vector<WorldChoice> worlds;
+float elapsed=0.f;
+AtlasAction pointerHeld=AtlasAction::None,pointerAction=AtlasAction::None;
+std::optional<galaxy_surface::Subject> pickedSubject,clickedSubject;
+std::optional<NativeSubject> pickedNative,clickedNative;
+std::optional<uint32_t> observedPlanet;
+std::optional<unsigned> observedBranch;
+std::optional<NativeSubject> observedResident;
+}

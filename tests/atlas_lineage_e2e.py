@@ -58,6 +58,18 @@ class WatchedLineage:
         return self.planet, self.founder, self.herd, self.species, self.group
 
 
+def inventory_page_text(image):
+    # Glyphs are bright while the translucent panel and orbit behind them can change.
+    gray = image.convert("L")
+    boxes = [(260, y, 465, y + 12) for y in (155, 197, 239, 281, 323, 365)]
+    boxes.append((350, 417, 385, 436))  # Page counter in the normalized 960 x 540 capture.
+    return [set(i for i, value in enumerate(gray.crop(box).tobytes()) if value > 150) for box in boxes]
+
+
+def same_inventory_text(first, second):
+    return bool(first) and len(first & second) >= .9 * len(first | second)
+
+
 class LineageRun(Run):
     def frame(self):
         state = ATLAS / "lineage-state.tsv"
@@ -275,7 +287,7 @@ class LineageRun(Run):
 
             print(f"Landing {attempt + 1} completed in {time.monotonic() - started:.1f}s (PID {self.canvas.pid})", flush=True)
 
-    def resume_emergence(self, target):
+    def resume_emergence(self, target, *, inventory_return=False):
         trace = AtlasTrace(ATLAS / "galaxy-atlas.tsv")
         self.start()
         self.until("saved Atlas campaign", lambda state: state[4] == "1")
@@ -292,7 +304,57 @@ class LineageRun(Run):
             seen.add(current)
             self.select_neighbor(1146)
         self.await_frame("living cell checkpoint", lambda f: f.stage == Stage.CELL and f.count > 0 and f.plants > 0)
-        self.observe_emergence(target)
+        if inventory_return:
+            self.check_inventory_return(target)
+        else:
+            self.observe_emergence(target)
+
+    def check_inventory_return(self, target):
+        self.event("atlas-planet-inventory-open", lambda: self.hud(1000, 628))
+        self.hud(613, 120)  # Species tab.
+        time.sleep(.7)
+        first = inventory_page_text(self.shot())
+        if not all(first):
+            raise AssertionError("The checkpoint needs six named species and multiple pages")
+
+        self.hud(825, 538)
+        def second_page():
+            frame = self.shot()
+            text = inventory_page_text(frame)
+            if all(text) and all(not same_inventory_text(a, b) for a, b in zip(first, text)):
+                frame.save(self.output / "inventory-page-two.png")
+                return text
+        second = wait("six different species and a different page counter", second_page)
+
+        trace = self.event("atlas-flora-editor-open", lambda: self.hud(855, 212))
+        self.wait_event("atlas-editor-original-name-restored", trace)
+        # Spore can change focus when entering a native editor.
+        if not self.focus():
+            raise RuntimeError("Cannot focus the verified plant editor window")
+        self.wait_editor()
+        def discard_plant():
+            self.click(932, 532)
+            time.sleep(.6)
+            self.click(592, 302)
+        self.event("atlas-flora-editor-return-no-copy", discard_plant)
+        self.await_frame("return to the same inventory planet", lambda f: f.planet == target)
+
+        def page_matches(expected, filename):
+            frame = self.shot()
+            if all(same_inventory_text(a, b) for a, b in zip(expected, inventory_page_text(frame))):
+                frame.save(self.output / filename)
+                return True
+            return False
+        wait("same six species and page after cancellation",
+             lambda: page_matches(second, "inventory-restored.png"))
+
+        self.hud(695, 120)  # Journal tab.
+        wait("journal replaces species rows", lambda: all(
+            not same_inventory_text(a, b) for a, b in zip(second[:-1], inventory_page_text(self.shot())[:-1])))
+        self.hud(613, 120)
+        wait("species tab starts again on its first page",
+             lambda: page_matches(first, "inventory-tab-reset.png"))
+        print(f"Inventory restored on planet {target} after cancelling the plant editor", flush=True)
 
     def run(self, prepare=False):
         self.start()
@@ -432,7 +494,11 @@ def main():
                      help="Repeat the delayed landing from orbit N times in the same game process")
     cli.add_argument("--keep-default-appearance", action="store_true",
                      help="Exercise emergence by leaving the default appearance in the editor")
+    cli.add_argument("--inventory-return", action="store_true",
+                     help="Check the second species page and plant editor cancellation at an emergence checkpoint")
     args = cli.parse_args()
+    if args.inventory_return and (not args.from_emergence or args.keep_default_appearance):
+        cli.error("--inventory-return requires --from-emergence and its own editor scenario")
     target = None
     if args.from_emergence:
         marker = args.from_emergence / "emergence-planet.txt"
@@ -481,7 +547,7 @@ def main():
             elif args.from_emergence:
                 for name in ("galaxy-atlas.tsv", "core-state.log", "lineage-state.tsv"):
                     (ATLAS / name).unlink(missing_ok=True)
-                run.resume_emergence(target)
+                run.resume_emergence(target, inventory_return=args.inventory_return)
             else:
                 run.run(args.prepare_emergence)
         except Exception:
