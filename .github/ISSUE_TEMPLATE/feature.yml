@@ -1,5 +1,6 @@
 name: Предложить идею / Suggest an idea
 description: Чего вам не хватает в игре или проекте? What would you like to see in the game or project?
+labels: ["needs-triage"]
 body:
 - type: textarea
   id: outcome

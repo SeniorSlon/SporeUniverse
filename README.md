@@ -8,6 +8,8 @@
 
 **[Скачать мод](https://github.com/SeniorSlon/SporeUniverse/releases/latest)** · [Посмотреть видео](https://www.youtube.com/watch?v=P20mBqRHdYA) · **[Сообщить о проблеме](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=bug.yml)** · **[Предложить идею](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=feature.yml)**
 
+[Планы на следующие версии](ROADMAP.md)
+
 ## Нашли ошибку или придумали улучшение?
 
 Если что-то сломалось или вы просто не поняли, куда нажать, **напишите мне**. Даже если это случилось один раз. Мне очень помогает, когда вы рассказываете, что видели на экране.
