@@ -8,6 +8,8 @@ What if you could start life all over again after meeting Steve? **Universe** ad
 
 **[Download the mod](https://github.com/SeniorSlon/SporeUniverse/releases/latest)** · [Watch the video](https://www.youtube.com/watch?v=P20mBqRHdYA) · **[Report a problem](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=bug.yml)** · **[Suggest an idea](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=feature.yml)**
 
+[Roadmap](ROADMAP.md#english)
+
 ## How did your game go?
 
 If something broke or you couldn't work out what to click, **please tell me**. Even if it only happened once, knowing what you saw on screen helps me figure out where to look.

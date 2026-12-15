@@ -1,5 +1,6 @@
 name: Сообщить о проблеме / Report a problem
 description: Расскажите, что случилось, даже если это было один раз. Tell us what happened, even if it only happened once.
+labels: ["needs-triage"]
 body:
 - type: textarea
   id: result

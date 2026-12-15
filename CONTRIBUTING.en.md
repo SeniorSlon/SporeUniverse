@@ -28,6 +28,8 @@ For a problem found by reading the source, [open a blank issue](https://github.c
 
 Use the feature form for gameplay, testing or architecture improvements. Use the “Use case” field to describe what gets in the way for the player or developer. Give an acceptance criterion under “Desired outcome”. For example, give two expeditions a single destination and verify that exactly one colony has been founded when both expeditions finish. A blank issue can use the same two sections. The maintainer assigns `bug` or `enhancement` and a priority of `P1` (high), `P2` (normal) or `P3` (low).
 
+You don’t need to pick a target release. We’ll review your issue and assign a milestone when we schedule it. See the [roadmap](ROADMAP.md#english).
+
 ## Build and playtest
 
 1. Fork the project and create a branch. Install Git, Python 3, Visual Studio 2022 with the v143 x86 C++ tools, Windows SDK and Spore ModAPI Launcher Kit.
