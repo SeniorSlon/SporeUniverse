@@ -15,5 +15,5 @@ void openEditor(std::optional<unsigned> branchIndex={},std::optional<NativeSubje
 const wchar_t* profileName(species_habitat::Profile profile);
 bool refreshNativeWildSpecies(const ResourceKey& original,const ResourceKey& key);
 void clearFloraBuildPreview(EditorVisit& visit);
-bool updateEditor(uint32_t mode);
+bool updateEditor(uint32_t mode,bool cancel);
 }

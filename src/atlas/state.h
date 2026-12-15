@@ -51,6 +51,7 @@ struct EditorVisit {
     std::vector<ModelPtr> buildModels;
     bool previewUsesColor=false;
     bool cell=false,returnToOcean=false,emergence=false;
+    EditorRequestPtr pendingRequest;
     ULONGLONG deadline=0;
 };
 struct WorldChoice { uint32_t id; cPlanetRecord* record; };

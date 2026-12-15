@@ -168,15 +168,15 @@ class LineageRun(Run):
         wait("visible pixels from land descendants", check_pixels, 20)
         self.shot().save(self.output / f"{label}.png")
 
-    def wait_editor(self):
+    def wait_editor(self, filename="emergence-editor.png"):
         def editor_ready():
             im = self.shot()
             r, g, b = im.getpixel((949, 532))
             return g > 110 and g > r * 1.4 and g > b * 1.25
         wait("native editor save control", editor_ready, 35)
-        self.shot().save(self.output / "emergence-editor.png")
+        self.shot().save(self.output / filename)
 
-    def edit_descendant(self):
+    def edit_descendant(self, name="Atlas Shore", filename="emergence-edited.png"):
         # Paint the land appearance and save a named copy through the native editor.
         self.click(510, 15)
         time.sleep(.8)
@@ -184,12 +184,39 @@ class LineageRun(Run):
         time.sleep(1)
         self.click(480, 528)
         time.sleep(.4)
-        for ch in "Atlas Shore":
+        for ch in name:
             self.canvas.u.PostMessageW(self.canvas.hwnd, 0x102, ord(ch), 1)
         self.click(555, 528)
         time.sleep(.6)
-        self.shot().save(self.output / "emergence-edited.png")
+        self.shot().save(self.output / filename)
         self.click(949, 532)
+
+    def check_surface_editor(self, target, herd):
+        self.event("atlas-planet-inventory-open", lambda: self.hud(1000, 628))
+        self.hud(613, 120)  # The checkpoint's land lineage is the first species row.
+
+        def discard():
+            self.click(932, 532)
+            time.sleep(.5)
+            self.click(592, 302)
+
+        def save():
+            self.edit_descendant("Atlas Shore Revisited", "surface-editor-edited.png")
+
+        for label, finish, result in (
+            ("cancel", discard, "atlas-editor-return-no-new-creature"),
+            ("save", save, "atlas-emergence-appearance-saved"),
+        ):
+            self.event("atlas-editor-open", lambda: self.hud(855, 212))
+            self.wait_editor(f"surface-editor-{label}.png")
+            self.event(result, finish, 90)
+            request = ATLAS / "lineage-surface.request"
+            request.touch(exist_ok=False)
+            wait("surface probe writes a fresh snapshot after " + label, lambda: not request.exists())
+            self.await_frame("fresh surface state and same herd after " + label, lambda f:
+                             f.planet == target and f.herd == herd and
+                             f.rendered == Stage.CREATURE)
+            self.shot().save(self.output / f"surface-return-{label}.png")
 
     def delayed_landing(self):
         # Only the test DLL reads these flags. The native landing and all UI remain active.
@@ -287,7 +314,7 @@ class LineageRun(Run):
 
             print(f"Landing {attempt + 1} completed in {time.monotonic() - started:.1f}s (PID {self.canvas.pid})", flush=True)
 
-    def resume_emergence(self, target, *, inventory_return=False):
+    def resume_emergence(self, target, *, inventory_return=False, surface_editor=False):
         trace = AtlasTrace(ATLAS / "galaxy-atlas.tsv")
         self.start()
         self.until("saved Atlas campaign", lambda state: state[4] == "1")
@@ -307,7 +334,7 @@ class LineageRun(Run):
         if inventory_return:
             self.check_inventory_return(target)
         else:
-            self.observe_emergence(target)
+            self.observe_emergence(target, surface_editor=surface_editor)
 
     def check_inventory_return(self, target):
         self.event("atlas-planet-inventory-open", lambda: self.hud(1000, 628))
@@ -381,7 +408,7 @@ class LineageRun(Run):
             return
         self.observe_emergence(target, full=True)
 
-    def observe_emergence(self, target, full=False):
+    def observe_emergence(self, target, full=False, *, surface_editor=False):
         self.event("atlas-cells-open", lambda: self.hud(935, 476))
         self.await_frame("cells rendered", lambda f: f.planet == target and f.ocean and
                          f.rendered == Stage.CELL and f.count > 0)
@@ -404,6 +431,9 @@ class LineageRun(Run):
         self.play(False)
         self.await_frame("native nest occupied by the player's descendants",
                          lambda f: f.planet == target and f.nest_members > 0)
+        if surface_editor:
+            self.check_surface_editor(target, first.herd)
+            return
         self.hud(935, 476)
         self.await_frame("native camera can pick a living member of this herd",
                          lambda f: f.planet == target and f.herd == first.herd and f.native_visible)
@@ -496,9 +526,13 @@ def main():
                      help="Exercise emergence by leaving the default appearance in the editor")
     cli.add_argument("--inventory-return", action="store_true",
                      help="Check the second species page and plant editor cancellation at an emergence checkpoint")
+    cli.add_argument("--surface-editor", action="store_true",
+                     help="After emergence, reopen the land lineage from the surface and cancel, then save")
     args = cli.parse_args()
     if args.inventory_return and (not args.from_emergence or args.keep_default_appearance):
         cli.error("--inventory-return requires --from-emergence and its own editor scenario")
+    if args.surface_editor and (not args.from_emergence or args.inventory_return or args.keep_default_appearance):
+        cli.error("--surface-editor requires --from-emergence and its own editor scenario")
     target = None
     if args.from_emergence:
         marker = args.from_emergence / "emergence-planet.txt"
@@ -547,7 +581,7 @@ def main():
             elif args.from_emergence:
                 for name in ("galaxy-atlas.tsv", "core-state.log", "lineage-state.tsv"):
                     (ATLAS / name).unlink(missing_ok=True)
-                run.resume_emergence(target, inventory_return=args.inventory_return)
+                run.resume_emergence(target, inventory_return=args.inventory_return, surface_editor=args.surface_editor)
             else:
                 run.run(args.prepare_emergence)
         except Exception:

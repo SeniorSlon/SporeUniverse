@@ -117,9 +117,17 @@ void observeLineage(const std::filesystem::path& directory){
        <<(world?world->water:0.f)<<' '<<(world?availableFlora(*world):0)<<' '
        <<(shown?int(*shown):-1)<<' '<<galaxy_surface::cameraActive()<<' '
        <<(world && world->playerHerd?int(*world->playerHerd):-1)<<' '<<nestMembers<<' '<<nativeVisible<<' '<<coverage<<' '<<branchVisible;
-    if(previous!=row.str()){
+    const auto surfaceRequest=directory/"lineage-surface.request";
+    const auto* surface=!editor && std::filesystem::exists(surfaceRequest) &&
+        Simulator::GetCurrentContext()==SpaceContext::Planet?
+        Simulator::GetActivePlanetRecord():nullptr;
+    const bool snapshot=surface && selected==surface->mKey.internalValue;
+    if(snapshot || previous!=row.str()){
         previous=row.str();
-        std::ofstream(directory/"lineage-state.tsv",std::ios::app)<<previous<<'\n';
+        std::ofstream output(directory/"lineage-state.tsv",std::ios::app);
+        output<<previous<<'\n';
+        output.close();
+        if(snapshot && output)std::filesystem::remove(surfaceRequest);
     }
 }
 #endif
@@ -229,7 +237,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         notice=L"Выход прервался. Вселенная сохранена.";
         trace("atlas-stage-exit-interrupted");
     }
-    if(updateEditor(mode))return;
+    if(updateEditor(mode,pressed[VK_ESCAPE]))return;
     if(mode!=kGameSpace){if(campaign)exit();return;}
     const bool handlingHistory=historyReady || historyDeadline;
     if(handlingHistory){
@@ -531,6 +539,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         if(evolution::simulationDue(playing,elapsed)){
             elapsed-=evolution::generationSeconds;
             advance();
+            if(editor)return;
             updateSettlementVisibility();
         }
     }
