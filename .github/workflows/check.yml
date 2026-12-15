@@ -17,3 +17,11 @@ jobs:
           python-version: '3.12'
       - run: check.cmd
         shell: cmd
+  game-compile:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: build.cmd compile-only
+        shell: cmd
