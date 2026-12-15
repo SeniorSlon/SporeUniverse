@@ -24,7 +24,7 @@
 #include <Spore/Anim/IAnimWorld.h>
 #include <Spore/App/IGameModeManager.h>
 #include "galaxy_camera_native.h"
-#include "galaxy_expedition.h"
+#include "galaxy_routes.h"
 #include "galaxy_ocean.h"
 #include "galaxy_society.h"
 #include "galaxy_species_habitat.h"
@@ -3209,7 +3209,7 @@ ResourceKey founderCreature(evolution::Seed seed){
     branch.seed=seed;
     return galaxy_surface::landModel(branch);
 }
-constexpr uint32_t systemID(uint32_t planet){return planet&0x00ffffff;}
+using expedition::systemID;
 const Math::Vector3* systemPosition(uint32_t id){
     const auto key=systemID(id);
     if(const auto it=systemPositions.find(key);it!=systemPositions.end())return &it->second;
@@ -3484,29 +3484,18 @@ void advance(){
         }
         cancelIdleShipment(world);
     }
-    std::set<uint32_t> incoming;
+    expedition::Routes routes;
     for(auto& [origin,first]:atlas){
         if(!first.flight)continue;
         const auto id=first.flight->destination;
         const auto target=atlas.find(id);
-        std::optional<ecology::Climate> landingClimate;
-        const bool originAvailable=!first.destroyed && first.lineage.stage==evolution::Stage::Space &&
-            leadingPopulation(first)>=evolution::settlementPopulation;
-        if(target!=atlas.end() && originAvailable){
-            const auto& world=target->second;
-            if(!world.destroyed && !world.species.instanceID && !world.population.count && first.galaxy==world.galaxy)
-                landingClimate=evolution::settlementPlan(first.lineage,leadingPopulation(first),
-                    first.population.traits,world.climate,availableFlora(world),first.playerFounded);
-        }
-        const auto step=expedition::advance(*first.flight,true,landingClimate.has_value());
-        if(step==expedition::Step::Travelling){
-            incoming.insert(id);
-            continue;
-        }
-        first.flight.reset();
-        if(step==expedition::Step::Aborted){
-            const auto cancelled=!originAvailable?L"Экспедиция отменена · отправитель больше не может её поддерживать.":
-                target==atlas.end()?L"Экспедиция отменена · цель недоступна.":
+        const auto outcome=routes.resume(first,leadingPopulation(first),
+            target==atlas.end()?nullptr:&target->second,availableFlora);
+        using expedition::Outcome;
+        if(outcome==Outcome::Travelling)continue;
+        if(outcome!=Outcome::Settled && outcome!=Outcome::AtmospherePrepared){
+            const auto cancelled=outcome==Outcome::OriginLost?L"Экспедиция отменена · отправитель больше не может её поддерживать.":
+                outcome==Outcome::TargetLost?L"Экспедиция отменена · цель недоступна.":
                 L"Экспедиция отменена · условия на "+target->second.name+L" изменились.";
             publishEvent(first,cancelled);
             if(target!=atlas.end())publishEvent(target->second,cancelled);
@@ -3515,23 +3504,7 @@ void advance(){
             continue;
         }
         auto& world=target->second;
-        const bool prepared=landingClimate->atmosphere>world.climate.atmosphere;
-        ++first.lineage.settlements;
-        world.climate=*landingClimate;
-        world.lineage=first.lineage;
-        world.lineage.turns=world.lineage.progress=world.lineage.settlements=0;
-        world.playerFounded=false;
-        world.cell=first.cell;
-        world.species=first.species;
-        world.society={};
-        ecology::found(world.population,first.population.traits);
-        if(world.lineage.fromCell){
-            world.ecosystem.random=id?id:1;
-            auto& branch=world.ecosystem.branches[unsigned(world.cell)];
-            branch=first.ecosystem.branches[*selection::leader(first.ecosystem)];
-            branch.count=world.population.count;
-            branch.progress=0;
-        }
+        const bool prepared=outcome==Outcome::AtmospherePrepared;
         const auto expansion=L"Экспедиция из "+first.name+
             (prepared?L" подготовила атмосферу и заселила ":L" заселила ")+world.name+L".";
         publishEvent(first,expansion);
@@ -3574,30 +3547,9 @@ void advance(){
             if(first.galaxy==activeGalaxy)regionalNotice=exchange;
             trace("atlas-local-contact");
         }
-        const auto expeditionPopulation=leadingPopulation(first);
-        if(first.flight || first.lineage.settlements || expeditionPopulation<evolution::settlementPopulation)continue;
-        auto destination=atlas.end();
-        bool prepareAtmosphere=false;
-        distance=std::numeric_limits<float>::infinity();
-        for(auto candidate=atlas.begin();candidate!=atlas.end();++candidate){
-            const auto& [id,world]=*candidate;
-            if(world.destroyed || world.species.instanceID || world.population.count || incoming.count(id) ||
-               world.galaxy!=first.galaxy || systemID(id)==systemID(a->first))continue;
-            const auto plan=evolution::settlementPlan(first.lineage,expeditionPopulation,
-                first.population.traits,world.climate,availableFlora(world),first.playerFounded);
-            if(!plan)continue;
-            const bool prepares=plan->atmosphere>world.climate.atmosphere;
-            const float separation=systemDistanceSquared(a->first,id);
-            if(!std::isfinite(separation) || (destination!=atlas.end() &&
-               std::pair{prepares,separation}>=std::pair{prepareAtmosphere,distance}))continue;
-            destination=candidate;
-            distance=separation;
-            prepareAtmosphere=prepares;
-        }
-        if(destination!=atlas.end()){
-            auto& [id,world]=*destination;
-            first.flight=expedition::Flight{a->first,id,0};
-            incoming.insert(id);
+        if(const auto destination=routes.launch(a->first,first,leadingPopulation(first),atlas,
+                                                availableFlora,systemDistanceSquared)){
+            auto& world=atlas.at(*destination);
             const auto departure=L"Экспедиция из "+first.name+L" направилась к "+world.name+L".";
             publishEvent(first,departure);
             publishEvent(world,departure);
