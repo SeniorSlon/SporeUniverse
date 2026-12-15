@@ -103,17 +103,60 @@ bool canEditPlant(const cPlanetRecord& record){
         (context==SpaceContext::Planet && borrowedSurface && !liftDeadline && !surfaceToolPending() &&
          Simulator::GetActivePlanetRecord()==&record));
 }
-void restorePlantEditorCamera(const EditorVisit& visit){
+void restoreSurfaceEditorCamera(const EditorVisit& visit){
     const auto* record=Simulator::GetActivePlanetRecord();
     auto* camera=GameModeManager.GetCameraManager();
-    if(visit.surfaceCamera && record && visit.target==record->mKey.internalValue && camera &&
+    if(visit.surfaceCamera && Simulator::GetCurrentContext()==SpaceContext::Planet &&
+       record && visit.target==record->mKey.internalValue && camera &&
        camera->GetActiveCameraID()!=*visit.surfaceCamera)
         camera->SetActiveCameraByID(*visit.surfaceCamera);
+}
+bool waitingForNativeGameplay(){
+    auto* time=Simulator::cGameTimeManager::Get();
+    return native_menu::solarLoadingTitleVisible() ||
+        (time && time->GetPauseCount(Simulator::TimeManagerPause::Gameplay)>0);
+}
+void editorNotOpened(const wchar_t* message,const char* event){
+    const bool returnToOcean=editor->returnToOcean;
+    const auto returnInventory=editor->inventory;
+    restoreSurfaceEditorCamera(*editor);
+    editor.reset();
+    game_window::setStageActive(true);
+    if(returnToOcean && !viewingColony)resumeCellEditor(true);
+    notice=message;
+    if(returnInventory)restoreInventory(*returnInventory,notice);
+    trace(event);
+}
+bool submitEditor(){
+    auto& visit=*editor;
+    visit.before=creations(visit);
+    if(visit.returnToOcean || visit.emergence)
+        viewingColony=false;
+    if(visit.inventory)closePlanetInventory();
+    visible=false;
+    // The native editor may replace the scene. Drop Atlas cameras and models first.
+    stopSurfaceFlight();
+    stopWildlife();
+    stopPopulationView();
+    stopPlanetOverview();
+    releasePresentation();
+    restoreOrbitCamera();
+    const auto* surface=Simulator::GetCurrentContext()==SpaceContext::Planet?Simulator::GetActivePlanetRecord():nullptr;
+    if(surface && visit.target==surface->mKey.internalValue)
+        if(auto* camera=GameModeManager.GetCameraManager())visit.surfaceCamera=camera->GetActiveCameraID();
+    game_window::setStageActive(false);
+    visit.deadline=GetTickCount64()+6000;
+    auto request=std::exchange(visit.pendingRequest,nullptr);
+    if(Editors::EditorRequest::Submit(request.get())){
+        trace(editsPlant(visit)?"atlas-flora-editor-requested":"atlas-editor-requested");
+        return true;
+    }
+    editorNotOpened(L"Редактор не открылся. Попробуй ещё раз.","atlas-editor-rejected");
+    return false;
 }
 void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject> native,ResourceKey copySource,
                 std::optional<size_t> floraSlot,std::optional<CompositionEdit> composition){
     EditorVisit visit;
-    visit.deadline=GetTickCount64()+6000;
     const auto* world=selectedWorld();
     ResourceKey source=copySource;
     bool convertEditedCell=false;
@@ -167,8 +210,6 @@ void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject>
         }
         visit.plant=PlantEdit{slot,source};
         visit.target=record->mKey.internalValue;
-        if(Simulator::GetCurrentContext()==SpaceContext::Planet)
-            if(auto* camera=GameModeManager.GetCameraManager())visit.surfaceCamera=camera->GetActiveCameraID();
         playing=false;
     }else if(native){
         const auto* planet=Simulator::GetActivePlanetRecord();
@@ -215,7 +256,6 @@ void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject>
         source=visit.cell || convertEditedCell?galaxy_surface::cellModel(branch):galaxy_surface::landModel(branch);
         playing=false;
     }
-    visit.before=creations(visit);
     EditorRequestPtr request=new Editors::EditorRequest();
     const bool plant=editsPlant(visit);
     request->mEditorName=plant?atlasFloraEditor:visit.cell?id("CellEditorLevel4"):id("CreatureEditorExtraLarge");
@@ -230,26 +270,16 @@ void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject>
     if(source.instanceID && Pollinator::GetMetadata(source.instanceID,source.groupID,metadata) && metadata)
         visit.sourceName=metadata->mName;
     request->SetDefaultValidation();
-    const bool returnToOcean=visit.returnToOcean;
-    const auto returnInventory=visit.inventory;
-    if(returnToOcean || (visit.emergence && viewingColony)){
-        galaxy_surface::exit();
-        viewingColony=false;
-    }
-    if(visit.cell || visit.emergence || plant || visit.native || visit.composition || returnInventory)request->mCallingGameModeID=kGameSpace;
-    if(returnInventory)closePlanetInventory();
+    request->mCallingGameModeID=kGameSpace;
+    visit.pendingRequest=std::move(request);
     editor=std::move(visit);
-    releasePresentation();
-    restoreOrbitCamera();
-    game_window::setStageActive(false);
-    if(Editors::EditorRequest::Submit(request.get()))trace(plant?"atlas-flora-editor-requested":"atlas-editor-requested");
+    if(!waitingForNativeGameplay())submitEditor();
     else{
-        editor.reset();
-        game_window::setStageActive(true);
-        resumeCellEditor(returnToOcean);
-        notice=L"Редактор не открылся. Попробуй ещё раз.";
-        if(returnInventory)restoreInventory(*returnInventory,notice);
-        trace("atlas-editor-rejected");
+        // Atlas input can become available while the native loading screen still owns the frame.
+        editor->deadline=GetTickCount64()+30000;
+        visible=false;
+        releasePresentation();
+        trace("atlas-editor-waiting-for-space");
     }
 }
 void applyPlantEdit(const PlantEdit& plant,std::optional<uint32_t> target,const ResourceKey& key){
@@ -570,6 +600,7 @@ void finishEditor(){
     if(!key.instanceID && GetTickCount64()<editor->deadline)return;
     auto visit=std::move(*editor);
     editor.reset();
+    restoreSurfaceEditorCamera(visit);
     if(editsPlant(visit) && key.instanceID && !visit.paint.pixels.empty())
         if(galaxy_wildlife_view::savePlantPaint(key,visit.paint))trace("atlas-flora-paint-captured");
     if(visit.composition){
@@ -580,7 +611,6 @@ void finishEditor(){
             visit.inventory->page=0;
         }
     }else applyEditorResult(visit,key);
-    restorePlantEditorCamera(visit);
     if(visit.inventory)restoreInventory(*visit.inventory,notice);
 }
 void captureFloraPaint(EditorVisit& visit,Editors::cEditor& active){
@@ -663,9 +693,21 @@ void previewFloraBuild(EditorVisit& visit,Editors::cEditor& active){
     trace("atlas-flora-build-preview");
 }
 
-bool updateEditor(uint32_t mode){
+bool updateEditor(uint32_t mode,bool cancel){
     if(!editor)return false;
     visible=false;
+    if(editor->pendingRequest){
+        if(mode!=kGameSpace){exit();return true;}
+        if(cancel){
+            editorNotOpened(L"Открытие редактора отменено.","atlas-editor-space-cancelled");
+            return true;
+        }
+        if(!waitingForNativeGameplay())return submitEditor();
+        if(GetTickCount64()<editor->deadline)return true;
+        editorNotOpened(L"Планета ещё загружается. Попробуй открыть редактор после загрузки.",
+                        "atlas-editor-space-timeout");
+        return false;
+    }
     if(mode==kEditorMode){
         if(!editor->entered)trace(editsPlant(*editor)?"atlas-flora-editor-open":"atlas-editor-open");
         editor->entered=true;
@@ -698,13 +740,7 @@ bool updateEditor(uint32_t mode){
     }
     else if(GetTickCount64()<editor->deadline)return true;
     else{
-        const bool returnToOcean=editor->returnToOcean;
-        const auto returnInventory=editor->inventory;
-        editor.reset();
-        resumeCellEditor(returnToOcean);
-        notice=L"Редактор не открылся. Попробуй ещё раз.";
-        if(returnInventory)restoreInventory(*returnInventory,notice);
-        trace("atlas-editor-timeout");
+        editorNotOpened(L"Редактор не открылся. Попробуй ещё раз.","atlas-editor-timeout");
     }
     return false;
 }
