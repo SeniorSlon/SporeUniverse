@@ -42,6 +42,11 @@ struct Sector {
     constexpr bool operator<(Sector other)const{return std::tie(x,y)<std::tie(other.x,other.y);}
     constexpr bool origin()const{return x==0 && y==0;}
 };
+inline constexpr int campaignSectorLimit=10001;
+constexpr bool validCampaignSector(Sector sector){
+    return sector.x>=-campaignSectorLimit && sector.x<=campaignSectorLimit &&
+           sector.y>=-campaignSectorLimit && sector.y<=campaignSectorLimit;
+}
 inline Sector sectorAt(float x,float y){
     return {int(std::floor(x/sectorSpan+.5f)),int(std::floor(y/sectorSpan+.5f))};
 }

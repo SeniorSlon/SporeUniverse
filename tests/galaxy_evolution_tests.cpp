@@ -1,6 +1,7 @@
 #include "../src/galaxy_evolution.h"
 #include "../src/galaxy_stage.h"
 #include "../src/galaxy_planet_design.h"
+#include "../src/galaxy_ocean.h"
 #include <sstream>
 #include "../src/galaxy_selection.h"
 #include <cassert>
@@ -74,6 +75,29 @@ int main(){
     assert(galaxy_stage::galaxyParallax(.2f)>galaxy_stage::galaxyParallax(1.3f));
     namespace selection=galaxy_selection;
     using selection::LossCause;
+    const galaxy_ecology::Climate oceanClimate{.5f,.65f};
+    constexpr float oceanWater=.6f;
+    auto earlyCells=selection::found(Seed::Ocean,1);
+    auto oceanStock=galaxy_ocean::initialFood;
+    for(unsigned generation=0;generation<2;++generation){
+        galaxy_ocean::advance(oceanStock,selection::population(earlyCells,true),oceanWater,oceanClimate.temperature);
+        selection::advance(earlyCells,oceanClimate,4,oceanWater,galaxy_ocean::selectionFood(oceanStock,oceanWater));
+        assert(!selection::develop(earlyCells,oceanClimate,4,oceanWater,0));
+    }
+    const auto leadingCell=selection::leader(earlyCells,true);
+    assert(leadingCell && earlyCells.branches[*leadingCell].count==24);
+    assert(earlyCells.branches[*leadingCell].progress==0);
+
+    auto thresholdCells=selection::found(Seed::Ocean,1);
+    auto& thresholdCell=thresholdCells.branches.front();
+    thresholdCell.count=emergencePopulation-1;
+    thresholdCell.progress=emergenceProgress-1;
+    assert(!selection::develop(thresholdCells,oceanClimate,4,oceanWater,0));
+    assert(thresholdCell.stage==Stage::Cell && thresholdCell.progress==emergenceProgress-3);
+    thresholdCell.count=emergencePopulation;
+    assert(selection::develop(thresholdCells,oceanClimate,4,oceanWater,0));
+    assert(thresholdCell.stage==Stage::Creature && thresholdCell.count==emergencePopulation);
+
     const auto reconcile=[](const selection::Ecosystem& before,const selection::Ecosystem& after,
                             const selection::GenerationChanges& changes){
         assert(before.branches.size()==after.branches.size());
