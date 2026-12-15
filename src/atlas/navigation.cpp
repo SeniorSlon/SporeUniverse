@@ -1,0 +1,304 @@
+#include "camera.h"
+#include "world.h"
+#include "surface_tools.h"
+#include "navigation.h"
+#include "hud.h"
+#include "persistence.h"
+
+namespace native_galaxy::detail {
+cStarRecord* starById(uint32_t root){
+    auto* manager=Simulator::cStarManager::Get();
+    if(!manager)return nullptr;
+    for(const auto& sector:manager->mStarRecordGrid)
+        for(const auto& star:sector)
+            if(star && star->mKey.internalValue==root)return star.get();
+    return nullptr;
+}
+void prepareGalaxyRoots(){
+    if(galaxyRootsReady || !campaign)return;
+    auto* manager=Simulator::cStarManager::Get();
+    if(!manager)return;
+    std::set<uint32_t> seen;
+    for(const auto& galaxy:galaxies)seen.insert(galaxy.root);
+    for(const auto& sector:manager->mStarRecordGrid){
+        for(const auto& star:sector){
+            if(!star || star->mName.empty() || star->mType<Simulator::StarType::StarG ||
+                star->mType>Simulator::StarType::StarM)continue;
+            if(seen.insert(star->mKey.internalValue).second)galaxyRoots.push_back(star);
+        }
+    }
+    const auto rank=[](const cStarRecordPtr& star){
+        return galaxy_stage::mixSeed(star->mKey.internalValue ^ *campaign);
+    };
+    std::sort(galaxyRoots.begin(),galaxyRoots.end(),[&](const auto& a,const auto& b){return rank(a)<rank(b);});
+    galaxyRootsReady=!galaxyRoots.empty();
+}
+bool generateGalaxy(Sector sector){
+    if(galaxies.size()>=galaxySaveCapacity || galaxyRoots.empty())return false;
+    const auto star=galaxyRoots.back();
+    galaxyRoots.pop_back();
+    const auto place=galaxy_stage::galaxyPlace(*campaign,sector,sectorCounts[sector]++);
+    galaxies.push_back({star->mKey.internalValue,wide(star->mName),sector,place});
+    return true;
+}
+void streamGalaxies(){
+    if(saveBlocked || !campaign)return;
+    prepareGalaxyRoots();
+    if(galaxyRoots.empty())return;
+    const float reach=.68f/universeCamera.zoom;
+    const auto first=galaxy_stage::sectorAt(universeCamera.x-reach,universeCamera.y-reach);
+    const auto last=galaxy_stage::sectorAt(universeCamera.x+reach,universeCamera.y+reach);
+    const auto before=galaxies.size();
+    for(int y=first.y;y<=last.y;++y)
+        for(int x=first.x;x<=last.x;++x){
+            const Sector sector{x,y};
+            const auto count=galaxy_stage::sectorGalaxyCount(*campaign,sector);
+            while(sectorCounts[sector]<count && generateGalaxy(sector)){}
+        }
+    if(galaxies.size()!=before && save())trace("atlas-galaxies-generated");
+}
+void createGalaxy(){
+    auto sector=galaxy_stage::sectorAt(universeCamera.x,universeCamera.y);
+    while(sectorCounts[sector]>=8)++sector.x;
+    if(!generateGalaxy(sector)){notice=L"Свободная область не найдена.";return;}
+    universeSelection=galaxies.size()-1;
+    universeCamera.x=galaxies.back().place.x;
+    universeCamera.y=galaxies.back().place.y;
+    notice=L"Новая галактика готова. Открой её первую систему.";
+    save();
+    trace("atlas-galaxy-created");
+}
+void collectStars(cStarRecord* current){
+    nearbyStars.clear();starChart.clear();starIndex=0;
+    starCamera={};
+    if(!current)current=Simulator::GetActiveStarRecord();
+    auto* stars=Simulator::cStarManager::Get();
+    if(!current || !stars)return;
+    nearbyStars.emplace_back(current);
+    struct Neighbor { cStarRecordPtr star; float distance; };
+    std::vector<Neighbor> nearby;
+    for(const auto& sector:stars->mStarRecordGrid){
+        for(const auto& candidate:sector){
+            if(!candidate || candidate.get()==current || candidate->mName.empty() ||
+               candidate->mType<Simulator::StarType::StarG || candidate->mType>Simulator::StarType::BinaryMM)continue;
+            const auto d=candidate->mPosition-current->mPosition;
+            nearby.push_back({candidate,d.Dot(d)});
+        }
+    }
+    const size_t count=std::min(nearby.size(),size_t(47));
+    std::partial_sort(nearby.begin(),nearby.begin()+count,nearby.end(),
+        [](const auto& a,const auto& b){return a.distance<b.distance;});
+    for(size_t i=0;i<count;++i)nearbyStars.push_back(nearby[i].star);
+    const float extent=count?std::max(1.f,std::sqrt(nearby[count-1].distance))/.43f:1.f;
+    for(const auto& star:nearbyStars){
+        const auto delta=star->mPosition-current->mPosition;
+        using Simulator::StarType;
+        const uint32_t color=star->mType==StarType::StarO?0x83b9ff:star->mType==StarType::StarM?0xff9874:0xffdc9e;
+        starChart.push_back({delta.x/extent,(delta.y*.94f+delta.z*.34f)/extent,color});
+    }
+}
+void startStageExit(){
+    updateSettlementVisibility(true);
+    leaveAfterLift=false;
+    stopSurfaceFlight();
+    stopPlanetOverview();
+    stopWildlife();
+    stopPopulationView();
+    restoreOrbitCamera();
+    const bool hasCreated=std::any_of(atlas.begin(),atlas.end(),[](const auto& item){return item.second.design.has_value();});
+    const auto context=Simulator::GetCurrentContext();
+    if(context!=SpaceContext::Planet)restoreLandingSpecies();
+    bool canCheckpoint=!hasCreated || context!=SpaceContext::Planet;
+    if(hasCreated && canCheckpoint){
+        if(context==SpaceContext::SolarSystem)
+            if(const auto* record=Simulator::GetActivePlanetRecord()){
+                const auto entry=atlas.find(record->mKey.internalValue);
+                if(entry!=atlas.end() && entry->second.design)canCheckpoint=native_solar::atlasMap();
+            }
+        if(canCheckpoint)galaxy_planet_native::detachAll();
+    }
+    releasePresentation();
+    leaving=true;
+    native_solar::atlasQuit(canCheckpoint && !saveBlocked);
+    trace("atlas-stage-exiting");
+}
+void updateDraftHeightMap(PlanetDraft& draft){
+    draft.heights.emplace();
+    if(!galaxy_planet_native::sampleBaseTerrain(draft.design,*draft.heights))draft.heights.reset();
+}
+void openPlanetDraft(){
+    const auto* system=Simulator::GetActiveStarRecord();
+    if(!system || saveBlocked || Simulator::GetCurrentContext()!=SpaceContext::SolarSystem)return;
+    planetDraft.emplace();
+    planetDraft->system=system->mKey.internalValue;
+    planetDraft->design.name=L"Новый мир "+std::to_wstring(unsigned(system->mPlanetCount)+1);
+    overlay=season_view::AtlasOverlay::PlanetEditor;
+    updateDraftHeightMap(*planetDraft);
+    trace("atlas-planet-editor-open");
+}
+void commitPlanetDraft(){
+    auto& draft=*planetDraft;
+    auto* system=Simulator::GetActiveStarRecord();
+    auto* star=Simulator::GetActiveStar();
+    if(!system || !star || !star->mpSolarSystem || draft.system!=system->mKey.internalValue ||
+       Simulator::GetCurrentContext()!=SpaceContext::SolarSystem || saveBlocked){
+        draft.message=L"Вернись на орбиту выбранной системы.";
+        return;
+    }
+    const auto target=galaxy_planet_native::nextId(*system);
+    if(!target || atlas.count(*target)){
+        draft.message=L"В этой системе нет свободной орбиты для новой планеты.";
+        return;
+    }
+    const auto& design=draft.design;
+    if(design.name.find_first_not_of(L" \t")==std::wstring::npos || !planet_design::valid(design)){
+        draft.message=L"Задай имя и проверь параметры планеты.";
+        return;
+    }
+    World created;
+    created.name=design.name;
+    created.climate={design.temperature,design.atmosphere};
+    created.water=design.water;
+    created.galaxy=activeGalaxy;
+    created.lineage.founder=*target;
+    created.design=design;
+    auto [entry,inserted]=atlas.emplace(*target,std::move(created));
+    if(!inserted)return;
+    if(!galaxy_planet_native::attach(*system,*star->mpSolarSystem,*target,design)){
+        atlas.erase(entry);
+        draft.message=L"Spore не смогла сформировать эту планету.";
+        return;
+    }
+    if(!save()){
+        galaxy_planet_native::detach(*system,*star->mpSolarSystem,*target);
+        atlas.erase(entry);
+        draft.message=L"Не удалось записать кампанию. Черновик остался открыт.";
+        return;
+    }
+    selected=target;
+    surveyedSystems.erase(system->mKey.internalValue);
+    terraforming=false;
+    notice=L"Планета «"+design.name+L"» создана.";
+    planetDraft.reset();
+    overlay=season_view::AtlasOverlay::None;
+    trace("atlas-planet-created");
+}
+void editPlanetDraft(AtlasAction action){
+    using planet_design::Terrain;
+    using planet_design::Tool;
+    auto& draft=*planetDraft;
+    auto& design=draft.design;
+    if(action==AtlasAction::Toggle){
+        planetDraft.reset();
+        overlay=season_view::AtlasOverlay::None;
+        trace("atlas-planet-editor-cancelled");
+        return;
+    }
+    if(action==AtlasAction::NamePlanet){
+        draft.naming=!draft.naming;
+        return;
+    }
+    draft.naming=false;
+    draft.message.clear();
+    switch(action){
+    case AtlasAction::CommitPlanet:commitPlanetDraft();return;
+    case AtlasAction::TerrainPrevious:case AtlasAction::TerrainNext:{
+        constexpr unsigned count=unsigned(Terrain::Desert)+1;
+        const unsigned offset=action==AtlasAction::TerrainNext?1:count-1;
+        design.terrain=Terrain((unsigned(design.terrain)+offset)%count);
+        updateDraftHeightMap(draft);
+        return;
+    }
+    case AtlasAction::Cool:case AtlasAction::Warm:
+        design.temperature=galaxy_stage::terraformStep(design.temperature,action==AtlasAction::Warm);return;
+    case AtlasAction::ThinAir:case AtlasAction::ThickenAir:
+        design.atmosphere=galaxy_stage::terraformStep(design.atmosphere,action==AtlasAction::ThickenAir);return;
+    case AtlasAction::Drain:case AtlasAction::AddWater:
+        design.water=galaxy_stage::terraformStep(design.water,action==AtlasAction::AddWater);return;
+    case AtlasAction::OrbitCloser:case AtlasAction::OrbitFarther:
+        design.orbit=std::clamp(design.orbit+(action==AtlasAction::OrbitFarther?.125f:-.125f),0.f,1.f);return;
+    case AtlasAction::RaiseTerrain:draft.brush=Tool::Raise;return;
+    case AtlasAction::LowerTerrain:draft.brush=Tool::Lower;return;
+    case AtlasAction::SmoothTerrain:draft.brush=Tool::Smooth;return;
+    case AtlasAction::BrushSmaller:case AtlasAction::BrushLarger:
+        draft.radius=std::clamp(draft.radius+(action==AtlasAction::BrushLarger?.045f:-.045f),
+            planet_design::minBrushRadius,planet_design::maxBrushRadius);
+        return;
+    case AtlasAction::BrushWeaker:case AtlasAction::BrushStronger:
+        draft.strength=std::clamp(draft.strength+(action==AtlasAction::BrushStronger?.1f:-.1f),.1f,1.f);return;
+    case AtlasAction::UndoBrush:
+        if(!draft.strokeStarts.empty()){
+            design.brushes.resize(draft.strokeStarts.back());
+            draft.strokeStarts.pop_back();
+        }
+        return;
+    default:return;
+    }
+}
+void updatePlanetDraft(const game_window::PointerInput& input,bool finishNaming){
+    auto& draft=*planetDraft;
+    if(finishNaming)draft.naming=false;
+    draft.yaw=std::remainder(draft.yaw-input.deltaX*.008f,6.2831853f);
+    draft.pitch=std::clamp(draft.pitch+input.deltaY*.008f,-1.5f,1.5f);
+    const auto p=input.position;
+    if(input.wheel && season_view::atlasHit(layout(float(input.clientWidth),float(input.clientHeight)),
+        {input.wheelPosition.x,input.wheelPosition.y},view)==AtlasAction::None)
+        draft.zoom=std::clamp(draft.zoom*std::pow(1.12f,input.wheel),galaxy_planet_preview::minimumZoom,galaxy_planet_preview::maximumZoom);
+    const auto pick=[&](const auto& point){
+        if(season_view::atlasHit(layout(float(input.clientWidth),float(input.clientHeight)),
+            {point.x,point.y},view)!=AtlasAction::None)return std::optional<terrain3d::Point>{};
+        return galaxy_planet_preview::hit(point.x,point.y,input.clientWidth,input.clientHeight,
+            draft.design,draft.yaw,draft.pitch,draft.zoom,draft.heights?&*draft.heights:nullptr);
+    };
+    draft.cursor=input.inside?pick(p):std::nullopt;
+    if(!input.clicked && (!input.leftDown || draft.strokeStarts.empty()))return;
+    const auto hit=input.clicked?pick(input.click):draft.cursor;
+    if(!hit || input.dragging)return;
+    auto& marks=draft.design.brushes;
+    if(!input.clicked && !marks.empty()){
+        const auto& last=marks.back();
+        if(last.x*(*hit)[0]+last.y*(*hit)[1]+last.z*(*hit)[2]>std::cos(draft.radius*.62f))return;
+    }
+    const size_t start=marks.size();
+    if(!planet_design::addBrush(draft.design,{(*hit)[0],(*hit)[1],(*hit)[2],draft.radius,draft.strength,draft.brush})){
+        draft.message=L"Лимит мазков достигнут. Можно отменить последний.";
+        return;
+    }
+    draft.naming=false;
+    draft.message.clear();
+    if(input.clicked)draft.strokeStarts.push_back(start);
+}
+void restoreCreatedPlanets(SpaceContext context){
+    if(context!=SpaceContext::SolarSystem){attachedSystem.reset();return;}
+    auto* system=Simulator::GetActiveStarRecord();
+    auto* star=Simulator::GetActiveStar();
+    if(!system || !star || !star->mpSolarSystem || attachedSystem==system->mKey.internalValue)return;
+    attachedSystem=system->mKey.internalValue;
+    for(auto& [id,world]:atlas){
+        if(Simulator::PlanetID(id).GetStarID()!=system->mKey || world.destroyed)continue;
+        if(world.staffOfLife && !world.design && !saveBlocked){
+            const auto& records=system->GetPlanetRecords();
+            const auto index=id>>24;
+            if(index==records.size()){
+                planet_design::Design restored;
+                restored.name=world.name;
+                restored.temperature=world.climate.temperature;
+                restored.atmosphere=world.climate.atmosphere;
+                restored.water=world.water;
+                if(galaxy_planet_native::attach(*system,*star->mpSolarSystem,id,restored))
+                    trace("atlas-staff-orbit-restored");
+            }
+            if(index<records.size() && records[index] && records[index]->mKey.internalValue==id &&
+               !records[index]->IsDestroyed() && !records[index]->mbHomeWorld)
+                restoreStaffHabitat(*records[index],world);
+        }
+        if(!world.design)continue;
+        if(!galaxy_planet_native::attach(*system,*star->mpSolarSystem,id,*world.design)){
+            notice=L"Не удалось восстановить созданную планету «"+world.name+L"».";
+            trace("atlas-created-planet-restore-failed");
+            continue;
+        }
+        trace("atlas-created-planet-restored");
+    }
+}
+}
