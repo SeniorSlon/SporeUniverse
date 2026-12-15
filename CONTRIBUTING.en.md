@@ -4,6 +4,14 @@
 
 Bug reports, playtests on other saves, translations and code changes are welcome. Small fixes can go straight to a pull request. For a new mechanic or save-format change, discuss the intended player experience in an [issue](https://github.com/SeniorSlon/SporeUniverse/issues) first.
 
+## Take an open issue through to a pull request
+
+1. Pick an issue from the [open issues list](https://github.com/SeniorSlon/SporeUniverse/issues?q=is%3Aissue%20is%3Aopen). Check **Assignees**, recent comments and linked PRs. If someone is already working on it, offer to help in the discussion.
+2. If the issue is available, leave a comment. For example, on #44: “I'll take this. I'll check editor rejection and timeout with the simulation both running and paused.” A comment is enough even if **Assign yourself** is unavailable.
+3. If the expected behavior is clear, start the fix. If the mechanic, architecture or save format is still under discussion, describe your approach in the issue and agree on it before implementation.
+4. Create a branch in your fork, make the change and choose checks from the table below. Push the branch to your fork and open a PR against `main` in `SeniorSlon/SporeUniverse`. Give the verification results in the description. If the PR resolves the whole issue, write `Closes #44` using the actual issue number. For a partial fix, write `Refs #44` and list the remaining work.
+5. Address review comments on the same branch and rerun the affected checks. When the maintainer merges the PR into `main`, GitHub closes the issue linked with `Closes`. An issue referenced with `Refs` stays open.
+
 ## Issues and proposals
 
 Search existing issues first. Open one topic per issue and use a title that names the action and outcome, for example “Reloading the Universe slot returns to Space”. You can write in English or Russian.
@@ -13,6 +21,12 @@ Use [Bug report](https://github.com/SeniorSlon/SporeUniverse/issues/new?template
 ## Report a bug
 
 Include the mod version, game edition, operating system, launcher and other active mods. Describe the starting state, steps, expected outcome and observed result. For Steve, tell us whether this was a first or repeat visit, which answer you chose and what happened after reloading the slot. A screenshot or short clip of the first unexpected result helps. Check media and logs for personal information before posting.
+
+## Report a code-review finding or improvement
+
+For a problem found by reading the source, [open a blank issue](https://github.com/SeniorSlon/SporeUniverse/issues/new). Under **Actual result** (ФР), give the starting state, action and behavior inferred from the code. Link to the relevant lines at a specific commit and say whether you ran the game or a test. Identify any scenario that still needs verification. Under **Expected result** (ОР), describe an observable acceptance criterion. For a fault you reproduced in the game, use the bug form and include the environment described above.
+
+Use the feature form for gameplay, testing or architecture improvements. Use the “Use case” field to describe what gets in the way for the player or developer. Give an acceptance criterion under “Desired outcome”. For example, give two expeditions a single destination and verify that exactly one colony has been founded when both expeditions finish. A blank issue can use the same two sections. The maintainer assigns `bug` or `enhancement` and a priority of `P1` (high), `P2` (normal) or `P3` (low).
 
 ## Build and playtest
 
