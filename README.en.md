@@ -39,6 +39,8 @@ After the cells reach land, choose **К существам** (View creatures) to
 
 ## Save and back up your campaign
 
+The Atlas preserves the orbits of created planets. When you return to a system, surviving planets remain in their original orbits and destroyed worlds stay inaccessible.
+
 Use **Сохранить** (Save) in the atlas and confirm the native Spore save when exiting. To back up, close the game and keep the `%APPDATA%\Spore\Games` directory together with `%LOCALAPPDATA%\SporeLivingPlanet\galaxy-stage-<ID>.sav`. The number identifies the campaign’s home planet.
 
 ## Contribute

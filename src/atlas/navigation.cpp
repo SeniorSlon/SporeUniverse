@@ -275,8 +275,8 @@ void restoreCreatedPlanets(SpaceContext context){
     if(!system || !star || !star->mpSolarSystem || attachedSystem==system->mKey.internalValue)return;
     attachedSystem=system->mKey.internalValue;
     for(auto& [id,world]:atlas){
-        if(Simulator::PlanetID(id).GetStarID()!=system->mKey || world.destroyed)continue;
-        if(world.staffOfLife && !world.design && !saveBlocked){
+        if(Simulator::PlanetID(id).GetStarID()!=system->mKey)continue;
+        if(!world.destroyed && world.staffOfLife && !world.design && !saveBlocked){
             const auto& records=system->GetPlanetRecords();
             const auto index=id>>24;
             if(index==records.size()){
@@ -293,12 +293,14 @@ void restoreCreatedPlanets(SpaceContext context){
                 restoreStaffHabitat(*records[index],world);
         }
         if(!world.design)continue;
-        if(!galaxy_planet_native::attach(*system,*star->mpSolarSystem,id,*world.design)){
+        using galaxy_planet_native::OrbitState;
+        const auto state=world.destroyed?OrbitState::Destroyed:OrbitState::Active;
+        if(!galaxy_planet_native::attach(*system,*star->mpSolarSystem,id,*world.design,state)){
             notice=L"Не удалось восстановить созданную планету «"+world.name+L"».";
             trace("atlas-created-planet-restore-failed");
             continue;
         }
-        trace("atlas-created-planet-restored");
+        trace(world.destroyed?"atlas-destroyed-orbit-restored":"atlas-created-planet-restored");
     }
 }
 }

@@ -273,7 +273,7 @@ std::optional<uint32_t> nextId(cStarRecord& star){
     return PlanetID(star.mKey,unsigned(star.mPlanets.size())).internalValue;
 }
 
-bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Design& design){
+bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Design& design,OrbitState state){
     if(!valid(design) || design.name.empty() || !isStellarSystem(star) ||
        !system.mpOwnerStar || system.mpOwnerStar->mpStarRecord.get()!=&star ||
        PlanetID(planetId).GetStarID()!=star.mKey)return false;
@@ -289,6 +289,12 @@ bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Desig
     });
     if(found!=live.end()){
         if(!owns(*(*found)->mpPlanetRecord,planetId))return false;
+        if(state==OrbitState::Destroyed){
+            (*found)->mpPlanetRecord->mFlags|=Simulator::kPlanetFlagIsDestroyed;
+            (*found)->SetRepresentationMode(PlanetRepresentationMode::Nothing);
+            customSystems.insert_or_assign(star.mKey.internalValue,cStarRecordPtr(&star));
+            return true;
+        }
         auto* props=App::IPropManager::Get();
         if(!props || (!props->HasPropertyList(planetId,customTerrainGroup) && !registerTerrain(terrainKey(planetId),design)))return false;
         customSystems.insert_or_assign(star.mKey.internalValue,cStarRecordPtr(&star));
@@ -301,11 +307,11 @@ bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Desig
         record=star.mPlanets[index];
         if(!record || !owns(*record,planetId))return false;
     }
-    if(!registerTerrain(terrainKey(planetId),design))return false;
+    if(state==OrbitState::Active && !registerTerrain(terrainKey(planetId),design))return false;
     if(append){
         cPlanetRecord::Create(PlanetID(planetId),record);
         if(!record){
-            removeRegisteredTerrain(terrainKey(planetId));
+            if(state==OrbitState::Active)removeRegisteredTerrain(terrainKey(planetId));
             return false;
         }
         const auto name=std::u16string(design.name.begin(),design.name.end());
@@ -322,18 +328,27 @@ bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Desig
         setOrbit(*record,star,design.orbit);
     }
 
+    if(state==OrbitState::Destroyed){
+        // Keep the native index and orbit radius for worlds created after this one.
+        record->mFlags|=Simulator::kPlanetFlagIsDestroyed;
+    }
+
     cPlanetPtr planet;
-    manager->RecordToPlanet(record.get(),planet);
-    if(!planet || planet->mpPlanetRecord!=record){
-        removeRegisteredTerrain(terrainKey(planetId));
-        return false;
+    if(state==OrbitState::Active){
+        manager->RecordToPlanet(record.get(),planet);
+        if(!planet || planet->mpPlanetRecord!=record){
+            removeRegisteredTerrain(terrainKey(planetId));
+            return false;
+        }
     }
     if(append){
         star.mPlanets.push_back(record);
         star.mPlanetCount=char(star.mPlanets.size());
     }
-    live.push_back(planet);
-    if(!record->IsDestroyed())planet->SetRepresentationMode(PlanetRepresentationMode::VisiblePlanetAndHitSphere);
+    if(planet){
+        live.push_back(planet);
+        if(!record->IsDestroyed())planet->SetRepresentationMode(PlanetRepresentationMode::VisiblePlanetAndHitSphere);
+    }
     customSystems.insert_or_assign(star.mKey.internalValue,cStarRecordPtr(&star));
     return true;
 }
