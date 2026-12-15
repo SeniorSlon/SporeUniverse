@@ -8,7 +8,7 @@ void createGalaxy();
 void collectStars(cStarRecord* current=nullptr);
 void startStageExit();
 void openPlanetDraft();
-void editPlanetDraft(AtlasAction action);
+void editPlanetDraft(UniverseAction action);
 void updatePlanetDraft(const game_window::PointerInput& input,bool finishNaming);
 void restoreCreatedPlanets(SpaceContext context);
 }

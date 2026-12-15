@@ -4,52 +4,82 @@ Version 6.0.3
 
 [Русский](https://github.com/SeniorSlon/SporeUniverse/blob/main/README.md) · **English**
 
-Accept Steve’s invitation at the galactic core to continue your Space campaign in Universe with its stars and history. Seed a planet’s oceans and follow life from the first cells to settlements and expeditions.
+What if you could start life all over again after meeting Steve? **Universe** adds a new stage to Spore. Pick a planet, seed its ocean with cells and watch their descendants reach land, build cities and travel to other stars. You can try it straight from the main menu.
 
-[Download the mod](https://github.com/SeniorSlon/SporeUniverse/releases/latest) · [Watch the video](https://www.youtube.com/watch?v=P20mBqRHdYA) · [SeniorSlon on YouTube](https://www.youtube.com/@seniorslon) · [Telegram](https://t.me/seniorslon)
+**[Download the mod](https://github.com/SeniorSlon/SporeUniverse/releases/latest)** · [Watch the video](https://www.youtube.com/watch?v=P20mBqRHdYA) · **[Report a problem](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=bug.yml)** · **[Suggest an idea](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=feature.yml)**
 
-## Before you install
+## How did your game go?
 
-You need the Windows edition of **Spore: Galactic Adventures** and the [Spore ModAPI Launcher Kit](https://launcherkit.sporecommunity.com/). Wine, Proton, CrossOver and SporeCoop compatibility is unverified.
+If something broke or you couldn't work out what to click, **please tell me**. Even if it only happened once, knowing what you saw on screen helps me figure out where to look.
+
+- **[Report a problem](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=bug.yml)** — “I picked an unused star. I can see the five usual stages, but Universe is missing.”
+- **[Suggest an idea](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=feature.yml)** — “I'd love a notification when my creatures start their first colony so I can go and see it.”
+
+Sign in to GitHub, follow either link, give your post a short title and fill in the form in your own words. Click **Create** at the bottom. A mod version or screenshot helps if you have one handy. Check screenshots for personal details before posting.
+
+**Prefer Telegram?** Visit [SeniorSlon's Telegram channel](https://t.me/seniorslon) and comment on a Spore post. Ask if anyone else has run into the same problem or share an idea with other players.
+
+You can also comment [under the YouTube video](https://www.youtube.com/watch?v=P20mBqRHdYA). Tell me what you were doing and what happened next.
 
 ## Installation
 
-1. Open [Releases](https://github.com/SeniorSlon/SporeUniverse/releases) and find the release marked **Latest**. Under **Assets**, download **LivingPlanet.sporemod**.
-2. Open **Spore ModAPI Easy Installer** and select the downloaded file as it is.
-3. Start the game with **Spore ModAPI Launcher**.
+You'll need **Spore: Galactic Adventures** for Windows and the [Spore ModAPI Launcher Kit](https://launcherkit.sporecommunity.com/). Compatibility with Wine, Proton, CrossOver and SporeCoop is unverified.
+
+1. Expand **Assets** in the [latest release](https://github.com/SeniorSlon/SporeUniverse/releases/latest) and download **LivingPlanet.sporemod**.
+2. Open **Spore ModAPI Easy Installer** and select the file without unpacking it.
+3. Start the game through **Spore ModAPI Launcher**.
 
 ## Two ways to start
 
-| Starting point | What to do |
-| --- | --- |
-| Galaxy menu | Select an unused star and choose **Вселенная** on the stage wheel. Use this route to try the mod before reaching the core in a campaign. |
-| Existing Space campaign | Enter the galactic core. When Steve’s dialogue appears, press **Enter** to advance. At the choice screen, **1** and **2** ask questions, **Enter** accepts, **3** declines and **Esc** dismisses the dialogue. After declining, you can keep flying and revisit the core. |
+**Try it right away.** Pick an unused star in the main menu. Choose the blue spiral labelled **Вселенная** (Universe) at the bottom of the stage wheel and accept the invitation in the prologue.
 
-## Your first experiment
+![Hovering over the blue spiral shows the Universe stage description](assets/readme/stage-wheel.png)
 
-Open a star system and select a rocky world with water from orbit. Check **Состав планеты** (Planet composition) for a baseline. Choose **Посеять клетки** (Seed cells), resume time with **Продолжить время**, and check the population again after a few generations. [Terraforming, evolution and settlements](https://github.com/SeniorSlon/SporeUniverse/blob/main/docs/mechanics.en.md)
+**Continue your Space campaign.** Fly into the galactic core and press **Enter** to advance through Steve's dialogue. At the choice screen, **1** and **2** ask questions, **Enter** accepts, **3** declines and **Esc** closes the dialogue. If you decline, you can keep flying and come back later.
 
-If the ocean view says **Мало воздуха** (Low atmosphere), return to orbit, open **Терраформирование** (Terraforming) and raise **Атмосфера** (Atmosphere) to at least 32%. Resume time.
+## Raise your first species
 
-When built-in cells first reach land, the editor opens with the land form of their lineage. Change its paint and confirm with the green check mark, or cancel to keep the original appearance.
+1. Select a galaxy and press **Enter**. Open a star system and pick a rocky planet with at least 25% **Вода** (Water).
+2. From orbit, open **Состав планеты** (Planet composition) to see what already lives there. Return to the planet overview and click **Посеять клетки** (Seed cells).
+3. The ocean view opens automatically. Click **Продолжить** (Resume) to start time. If the button says **Пауза** (Pause), time is already running. To visit your cells again from orbit, click **Рассмотреть клетки** (View cells).
 
-In the planet overview, Water sets the approximate fraction of the whole surface covered by ocean. Individual hemispheres can differ.
+![Life in the Ocean shows the cell count and progress towards land](assets/readme/ocean.png)
 
-After the cells reach land, choose **К существам** (View creatures) to see their descendants. If the terrain is still loading, stay on the surface until the herd appears. If the coast is flooded, pause time, open **Терраформирование** (Terraforming) and lower **Вода** (Water) one step at a time until land appears. A nest needs dry ground above the shoreline. **Суша** (Land) counts the entire land population of the lineage.
+When descendants of the built-in cells first reach land, the editor opens. Change their colours and click the green check mark, or cancel to keep their original look.
+
+If you're back in orbit, click **К поверхности** (Go to surface). Once you land, click **К существам** (View creatures) to see the herd. If any cells remain in the ocean, you can revisit them from orbit with **В океан** (Enter ocean).
+
+<details>
+<summary>What if my cells stay in the ocean or I can't see the herd?</summary>
+
+- **Мало воды (Low water).** From orbit, open **Терраформирование** (Terraforming) and raise **Вода** (Water). You need at least 18% to seed cells and 25% for them to reach land.
+- **Мало воздуха (Low atmosphere).** Click **На орбиту** (Return to orbit) → **Терраформирование** (Terraforming). Raise **Атмосфера** (Atmosphere) to at least 32% and resume time.
+- **No herd yet.** Give the terrain time to load. You can stay where you landed.
+- **Flooded coast.** Pause time and lower **Вода** (Water) one step at a time in Terraforming until there's dry ground above the shoreline for a nest. Water estimates ocean coverage across the whole planet, so the two hemispheres may look different. **Суша** (Land) counts the entire land population of this lineage.
+
+</details>
+
+[More about evolution, settlements and expeditions](docs/mechanics.en.md)
 
 ## Save and back up your campaign
 
-The Atlas preserves the orbits of created planets. When you return to a system, surviving planets remain in their original orbits and destroyed worlds stay inaccessible.
+On the **Вселенная** (Universe) map, click **Сохранить** (Save) at the bottom of the right panel. In **Жизнь в океане** (Life in the Ocean), the same button is next to **На орбиту** (Return to orbit). Look for **Вселенная сохранена** (Universe saved). Confirm Spore's own save prompt when you exit as well.
 
-Use **Сохранить** (Save) in the atlas and confirm the native Spore save when exiting. To back up, close the game and keep the `%APPDATA%\Spore\Games` directory together with `%LOCALAPPDATA%\SporeLivingPlanet\galaxy-stage-<ID>.sav`. The number identifies the campaign’s home planet.
+![The Save button is at the bottom right of the Universe map panel](assets/readme/universe.png)
 
-## Contribute
+If you see **Не удалось прочитать сохранение** (Could not read save), the mod has disabled saving to protect your file. Close the game and restore your backup. If you have no backup, keep the original file and [let me know](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=bug.yml).
 
-Playtest reports, translations and patches are welcome. [Report a bug](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=bug.yml) · [Suggest a feature](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=feature.yml) · [Contribution guide](https://github.com/SeniorSlon/SporeUniverse/blob/main/CONTRIBUTING.en.md) · [Changelog](https://github.com/SeniorSlon/SporeUniverse/blob/main/CHANGELOG.md)
+When you revisit a system, the planets you created stay in their original orbits. Destroyed worlds remain inaccessible.
+
+**To make a backup**, close the game and copy the `%APPDATA%\Spore\Games` folder together with `%LOCALAPPDATA%\SporeLivingPlanet\galaxy-stage-<ID>.sav`. The number identifies the campaign's home planet.
+
+## About the project
+
+[SeniorSlon on YouTube](https://www.youtube.com/@seniorslon) · [Telegram](https://t.me/seniorslon) · [Help with translations or code](CONTRIBUTING.en.md) · [Changelog](CHANGELOG.md)
 
 ## License
 
-SeniorSlon’s original source code is available under the [MIT license](https://github.com/SeniorSlon/SporeUniverse/blob/main/LICENSE). The DLL uses Spore ModAPI code, including an allocator licensed under GPL-3.0-or-later. Third-party components retain their respective licenses. Game assets and artwork are outside the MIT grant for the source code. [SDK revision used by this build](https://github.com/Spore-Community/Spore-ModAPI/tree/721b87f46f3673d8fd0cf4380655b1b7e54bd969)
+SeniorSlon’s code — [MIT](LICENSE). [Third-party code and game assets](CONTRIBUTING.en.md#third-party-code-and-game-assets)
 
 ## Support the project
 

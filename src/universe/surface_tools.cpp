@@ -172,7 +172,7 @@ Simulator::TechLevel settlementTarget(cPlanetRecord& record,const World& world){
        record.mTechLevel==TechLevel::Empire ||
        (world.lineage.stage!=Stage::Space && (!record.mCivData.empty() || record.mTechLevel>=TechLevel::City)))return TechLevel::None;
     const bool existingTribe=!record.mTribeData.empty() || record.mTechLevel>=TechLevel::Tribe;
-    if(existingTribe && !world.builtAtlasTribe){
+    if(existingTribe && !world.builtUniverseTribe){
         if(world.lineage.stage<Stage::Civilization || !world.species.instanceID ||
            world.lineage.founder!=record.mKey.internalValue)return TechLevel::None;
         // A catalogued native population is anchored to this planet. Spore may choose
@@ -184,10 +184,10 @@ Simulator::TechLevel settlementTarget(cPlanetRecord& record,const World& world){
         world.lineage.stage==Stage::Tribe?TechLevel::Tribe:TechLevel::Civilization;
     return record.mTechLevel<desired?desired:TechLevel::None;
 }
-bool prepareLandingSpecies(cStarRecord& star,const World* world,bool atlasCity){
+bool prepareLandingSpecies(cStarRecord& star,const World* world,bool universeCity){
     auto* manager=Editors::cSpeciesManager::Get();
     if(!manager)return false;
-    if(!atlasCity){
+    if(!universeCity){
         if(star.mCitizenSpeciesKey.instanceID)
             if(auto* profile=manager->GetSpeciesProfile(star.mCitizenSpeciesKey)){
                 star.mpSpeciesProfile=profile;
@@ -262,7 +262,7 @@ bool realizeSettlement(cPlanetRecord& record,World& world,Simulator::TechLevel d
         }
     }
     // Commit attribution before handing the record to the native generator.
-    const auto result=galaxy_stage::buildAtlasSettlement(tribe?world.builtAtlasTribe:world.builtAtlasCity,save,[&]{
+    const auto result=galaxy_stage::buildUniverseSettlement(tribe?world.builtUniverseTribe:world.builtUniverseCity,save,[&]{
         const auto previous=record.mTechLevel;
         cPlanetRecord::FillPlanetDataForTechLevel(&record,desired);
         const bool built=tribe?hasUsableTribe(record):hasUsableCity(record);
@@ -274,7 +274,7 @@ bool realizeSettlement(cPlanetRecord& record,World& world,Simulator::TechLevel d
         return true;
     });
     if(result==SettlementBuild::SaveRejected){
-        notice=L"Поселение не создано: Атлас не удалось сохранить.";
+        notice=L"Поселение не создано. Не удалось сохранить Вселенную.";
         trace("atlas-native-settlement-save-rejected");
         return false;
     }
@@ -415,25 +415,25 @@ void navigate(bool approach,bool toolsLanding){
                     using galaxy_stage::CityLanding;
                     auto& record=*planet->mpPlanetRecord;
                     auto* system=Simulator::GetActiveStarRecord();
-                    const auto entry=atlas.find(*selected);
-                    auto* stored=entry!=atlas.end()?&entry->second:nullptr;
+                    const auto entry=worldsByPlanetId.find(*selected);
+                    auto* stored=entry!=worldsByPlanetId.end()?&entry->second:nullptr;
                     const auto desired=stored && !saveBlocked?settlementTarget(record,*stored):TechLevel::None;
                     const bool hasCity=!record.mCivData.empty();
-                    if(stored && stored->builtAtlasTribe && record.mTechLevel<TechLevel::City &&
+                    if(stored && stored->builtUniverseTribe && record.mTechLevel<TechLevel::City &&
                        !record.mTribeData.empty() && !hasUsableTribe(record)){
                         notice=L"Данные племени неполные. Спуск остановлен.";
                         trace("atlas-tribe-data-unavailable");
                         return;
                     }
-                    if(stored && stored->builtAtlasCity && hasCity && !hasUsableCity(record)){
+                    if(stored && stored->builtUniverseCity && hasCity && !hasUsableCity(record)){
                         notice=L"Данные города неполные. Спуск остановлен.";
                         trace("atlas-city-data-unavailable");
                         return;
                     }
                     const bool wantsCity=desired>=TechLevel::City;
-                    const bool atlasCity=wantsCity || (stored && stored->builtAtlasCity);
+                    const bool universeCity=wantsCity || (stored && stored->builtUniverseCity);
                     const bool profileReady=(hasCity || wantsCity) && system &&
-                        prepareLandingSpecies(*system,stored,atlasCity);
+                        prepareLandingSpecies(*system,stored,universeCity);
                     const auto landing=galaxy_stage::cityLanding(hasCity,wantsCity,profileReady);
                     if(landing==CityLanding::Unavailable){
                         notice=L"Spore не смогла загрузить профиль жителей этого города.";
@@ -450,11 +450,11 @@ void navigate(bool approach,bool toolsLanding){
                                 return;
                             }
                         }else if(wantsCity)trace("atlas-city-deferred-no-profile");
-                        if(stored->builtAtlasCity && record.mTechLevel>=TechLevel::City && hasUsableCity(record))
+                        if(stored->builtUniverseCity && record.mTechLevel>=TechLevel::City && hasUsableCity(record))
                             prepareColonySites(record);
                     }
                     restoreOrbitCamera();
-                    if(native_solar::atlasLand(planet.get())){
+                    if(native_solar::universeLand(planet.get())){
                         takePresentation();
                         cancelPointer();
                         landingTarget=selected;
@@ -475,7 +475,7 @@ void navigate(bool approach,bool toolsLanding){
         collectStars();
         queueRegionalSurvey();
         restoreOrbitCamera();
-        if(native_solar::atlasMap()){
+        if(native_solar::universeMap()){
             trace("atlas-map-entered");
         }
         else notice=L"Не удалось открыть обзор звёзд.";
@@ -484,7 +484,7 @@ void navigate(bool approach,bool toolsLanding){
         viewingColony=false;
         trace("atlas-orbit-restored");
     }else if(destination==Destination::System && starIndex<nearbyStars.size()){
-        if(native_solar::atlasSystem(nearbyStars[starIndex].get())){
+        if(native_solar::universeSystem(nearbyStars[starIndex].get())){
             selected.reset();
             orbitYaw=.85f;
             orbitPitch=.39f;
@@ -524,7 +524,7 @@ bool observeWildlifeSpecies(const ResourceKey& key){
 bool refreshNativeSettlement(){
     if(saveBlocked || !borrowedSurface || viewingColony || landingTarget || liftDeadline || surfaceToolPending() ||
        staffAfterLanding || requestedWildlife || surfaceFlight || wildlifeSubject || galaxy_wildlife_view::cameraActive() ||
-       galaxy_surface::cameraActive() || terraforming || openingUniverse || overlay!=season_view::AtlasOverlay::None ||
+       galaxy_surface::cameraActive() || terraforming || openingUniverse || overlay!=season_view::UniverseOverlay::None ||
        GetTickCount64()-surfaceReadySince<surfaceSettleMs || Simulator::GetCurrentContext()!=SpaceContext::Planet)return false;
     auto* record=Simulator::GetActivePlanetRecord();
     const auto* world=selectedWorld();
@@ -573,8 +573,8 @@ void updateSurfaceTools(SpaceContext context){
         trace("atlas-staff-interrupted");
         return;
     }
-    const auto entry=atlas.find(planet);
-    auto world=entry==atlas.end()?snapshot(*record):entry->second;
+    const auto entry=worldsByPlanetId.find(planet);
+    auto world=entry==worldsByPlanetId.end()?snapshot(*record):entry->second;
     auto previousRecord=captureStaffRecord(*record);
     world.staffOfLife=false;
     if(!restoreStaffHabitat(*record,world)){
@@ -590,13 +590,13 @@ void updateSurfaceTools(SpaceContext context){
         trace("atlas-staff-final-check-failed");
         return;
     }
-    if(entry==atlas.end())atlas.emplace(planet,std::move(world));
+    if(entry==worldsByPlanetId.end())worldsByPlanetId.emplace(planet,std::move(world));
     else std::swap(entry->second,world);
     if(!save()){
-        if(entry==atlas.end())atlas.erase(planet);
+        if(entry==worldsByPlanetId.end())worldsByPlanetId.erase(planet);
         else std::swap(entry->second,world);
         applyStaffRecord(*record,std::move(previousRecord));
-        notice=L"Посох Жизни отменён: Атлас не удалось сохранить.";
+        notice=L"Посох Жизни отменён. Не удалось сохранить Вселенную.";
         trace("atlas-staff-save-rolled-back");
         return;
     }
@@ -621,8 +621,8 @@ void updateLanding(SpaceContext context){
             trace("atlas-stock-landing-arrived");
         }
         if(!saveBlocked && now-landingSurfaceSince>=1200){
-            const auto stored=atlas.find(surface);
-            const auto* world=stored==atlas.end()?nullptr:&stored->second;
+            const auto stored=worldsByPlanetId.find(surface);
+            const auto* world=stored==worldsByPlanetId.end()?nullptr:&stored->second;
             auto* terrain=activeTerrain();
             const auto* map=terrain?terrain->GetTerrainMapSet():nullptr;
             if((!world || !world->foodWeb) && map && map->mMaps[size_t(Terrain::TerrainMapIndex::HeightMap)])
@@ -700,8 +700,8 @@ bool updateLift(SpaceContext context){
             findWorlds(context);
             const auto choice=std::find_if(worlds.begin(),worlds.end(),
                 [&](const auto& world){return world.id==settlement->planet;});
-            const auto entry=atlas.find(settlement->planet);
-            const auto desired=choice!=worlds.end() && choice->record && entry!=atlas.end() && !saveBlocked?
+            const auto entry=worldsByPlanetId.find(settlement->planet);
+            const auto desired=choice!=worlds.end() && choice->record && entry!=worldsByPlanetId.end() && !saveBlocked?
                 settlementTarget(*choice->record,entry->second):Simulator::TechLevel::None;
             const auto stage=desired==Simulator::TechLevel::Empire?evolution::Stage::Space:
                 desired==Simulator::TechLevel::Civilization?evolution::Stage::Civilization:
@@ -727,7 +727,7 @@ bool updateLift(SpaceContext context){
             if(leaveAfterLift){startStageExit();return true;}
         }else if(context==SpaceContext::Planet && now>=nextLift){
             nextLift=now+native_solar::surfaceZoomIntervalMs;
-            if(native_solar::atlasLift(openingUniverse || resumedSurface)){
+            if(native_solar::universeLift(openingUniverse || resumedSurface)){
                 nextLift=now+nativeLiftRetryMs;
                 trace("atlas-native-lift-dispatched");
                 return true;

@@ -164,11 +164,11 @@ void prepareNativeHerds(const cPlanetRecord& record,const World* world,const Ter
 }
 void presentManagedWildlife(cPlanetRecord& record,float dt){
     if(saveBlocked)return;
-    const auto entry=atlas.find(record.mKey.internalValue);
+    const auto entry=worldsByPlanetId.find(record.mKey.internalValue);
     auto* terrain=activeTerrain();
     const auto* map=terrain?terrain->GetTerrainMapSet():nullptr;
     if(!map || !map->mMaps[size_t(Terrain::TerrainMapIndex::HeightMap)])return;
-    const auto* current=entry==atlas.end()?nullptr:&entry->second;
+    const auto* current=entry==worldsByPlanetId.end()?nullptr:&entry->second;
     // A seeded herd must be placed against the same shoreline the player will see.
     if(current && current->playerHerd && !galaxy_surface::climateAppliedTo(*map))return;
     if(!current || !current->foodWeb){
@@ -216,7 +216,7 @@ void presentManagedWildlife(cPlanetRecord& record,float dt){
         }
         return;
     }
-    const bool running=playing && overlay==season_view::AtlasOverlay::None;
+    const bool running=playing && overlay==season_view::UniverseOverlay::None;
     if(running){
         advanceManagedWildlife(world,dt);
         world.wildlifeAdvanced+=dt;
@@ -238,7 +238,7 @@ void updatePopulationView(const game_window::PointerInput& input,float dt){
     const auto native=snapshot(*record);
     if(world->staffOfLife && world->water==0.f && native.water>0.f && !saveBlocked){
         // Older builds saved the initial water score while Genesis was still running.
-        auto& stored=atlas.at(record->mKey.internalValue);
+        auto& stored=worldsByPlanetId.at(record->mKey.internalValue);
         stored.water=native.water;
         if(save())trace("atlas-staff-water-reconciled");
     }
@@ -287,7 +287,7 @@ void updatePopulationView(const game_window::PointerInput& input,float dt){
     }
     if(world->lineage.fromCell)galaxy_surface::setLandPopulation(world->ecosystem,nativeLandResident(*world,*record));
     galaxy_surface::setLandForaging(world->landFed);
-    const bool running=playing && overlay==season_view::AtlasOverlay::None;
+    const bool running=playing && overlay==season_view::UniverseOverlay::None;
     galaxy_surface::update(running?dt:0.f,input.deltaX,input.deltaY,input.wheel,world->population.count);
 }
 }

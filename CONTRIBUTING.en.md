@@ -20,7 +20,7 @@ Use [Bug report](https://github.com/SeniorSlon/SporeUniverse/issues/new?template
 
 ## Report a bug
 
-Include the mod version, game edition, operating system, launcher and other active mods. Describe the starting state, steps, expected outcome and observed result. For Steve, tell us whether this was a first or repeat visit, which answer you chose and what happened after reloading the slot. A screenshot or short clip of the first unexpected result helps. Check media and logs for personal information before posting.
+If known, include the mod version, game edition, operating system, launcher and other active mods. Describe the starting state, steps, expected outcome and observed result. For Steve, tell us whether this was a first or repeat visit, which answer you chose and what happened after reloading the slot. A screenshot or short clip of the first unexpected result helps. Check media and logs for personal information before posting.
 
 ## Report a code-review finding or improvement
 
@@ -56,3 +56,7 @@ Name the outcome in the commit subject, for example “Restore the selected star
 Describe what players will notice in the changelog. For example, “At 10% water, the ocean now covers about a tenth of the planet.” If a release affects saves, say first whether players can continue an existing campaign. Put build and test details in the PR description or contributor guide.
 
 For game C++ changes, run `build.cmd candidate` on the revision under review. Include the reported commit SHA and release DLL SHA-256 in the PR. If the Launcher Kit is unavailable, mention it so the owner can verify the build before merging. During development, use the shortest relevant playtest or checkpoint. Before releasing progression or save changes, the owner runs the full seed-to-Space scenario, selects the SemVer number and publishes the release. [Release process](docs/releases.md) · [License](LICENSE)
+
+## Third-party code and game assets
+
+The DLL uses [Spore ModAPI](https://github.com/Spore-Community/Spore-ModAPI/tree/721b87f46f3673d8fd0cf4380655b1b7e54bd969), including an allocator licensed under GPL-3.0-or-later. Third-party components retain their respective licenses. The MIT license for SeniorSlon’s code does not cover game artwork or other game assets.

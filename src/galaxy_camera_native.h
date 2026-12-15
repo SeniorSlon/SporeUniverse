@@ -5,7 +5,7 @@
 
 namespace galaxy_camera {
 // The native camera manager dispatches app messages to the listener directly after ICamera.
-// Atlas handles its own input, so these cameras decline app messages.
+// Universe handles its own input, so these cameras decline app messages.
 class NativeCamera : public App::ICamera, public App::IUnmanagedMessageListener {
 public:
     int AddRef() override{return ++references;}

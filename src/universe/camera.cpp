@@ -407,8 +407,8 @@ bool updatePlanetOverview(const game_window::PointerInput& input,bool fromLandin
     return starting;
 }
 void updateColonyOrbiter(float dt){
-    const auto entry=selected?atlas.find(*selected):atlas.end();
-    if(!planetOverview || entry==atlas.end() || !entry->second.population.count ||
+    const auto entry=selected?worldsByPlanetId.find(*selected):worldsByPlanetId.end();
+    if(!planetOverview || entry==worldsByPlanetId.end() || !entry->second.population.count ||
        entry->second.destroyed || entry->second.lineage.stage!=evolution::Stage::Space){
         if(orbiterRequested)clearColonyOrbiter();
         return;
@@ -426,7 +426,7 @@ void updateColonyOrbiter(float dt){
         trace("atlas-colony-orbiter-loaded");
     }
     if(!colonyOrbiter)return;
-    if(playing && overlay==season_view::AtlasOverlay::None)orbitalPhase+=dt*.19f;
+    if(playing && overlay==season_view::UniverseOverlay::None)orbitalPhase+=dt*.19f;
     const float radius=planetOverview->radius;
     const Math::Vector3 radial{std::cos(orbitalPhase),.8f*std::sin(orbitalPhase),.6f*std::sin(orbitalPhase)};
     const auto position=radial*(radius*1.25f);
@@ -469,7 +469,7 @@ void closeHistory(){
     native_menu::closeHistory();
     historyReady=historyClosePressed=false;
     historyDeadline=0;
-    overlay=season_view::AtlasOverlay::None;
+    overlay=season_view::UniverseOverlay::None;
     trace("atlas-native-history-closed");
 }
 bool focusingCreature(){return wildlifeSubject && (focusKind==FocusKind::Animal || focusKind==FocusKind::Citizen || focusKind==FocusKind::Nest); }

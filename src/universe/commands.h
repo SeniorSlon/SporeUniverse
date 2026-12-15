@@ -4,5 +4,5 @@
 namespace native_galaxy::detail {
 void startStaffOnSurface();
 bool editableObservedBranch();
-void perform(AtlasAction action);
+void perform(UniverseAction action);
 }

@@ -18,7 +18,7 @@ constexpr bool available(const TargetState& target){
         target.sameGalaxy && !target.sameSystem;
 }
 
-// Scan in Atlas order so equal candidates keep their original priority.
+// Scan by planet ID so equal candidates keep their original priority.
 class DestinationChoice {
     std::optional<uint32_t> selected;
     std::pair<bool,float> rank{};

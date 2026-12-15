@@ -138,7 +138,7 @@ struct SkinPiece {Rect position;Rect atlas;};
 std::vector<SkinPiece> chrome;
 Rect radioPortrait{};
 struct CreationPortrait {
-    AtlasView::InventoryArtwork key;
+    UniverseView::InventoryArtwork key;
     IDirect3DTexture9* image=nullptr;
 };
 std::array<CreationPortrait,planetInventoryPageSize> inventoryPortraits;
@@ -1296,7 +1296,7 @@ bool editorBounds(const Orbit& orbit,EditorAction action,ScreenPoint& out,int ta
 }
 
 static bool drawOverlay(IDirect3DDevice9* d,const Layout& layout,SolarShot shot=SolarShot::None,
-                        const AtlasView* atlas=nullptr){
+                        const UniverseView* universeView=nullptr){
     IDirect3DStateBlock9* state=nullptr;
     if(FAILED(d->CreateStateBlock(D3DSBT_ALL,&state)))return false;
     d->SetVertexShader(nullptr);d->SetPixelShader(nullptr);
@@ -1365,12 +1365,12 @@ static bool drawOverlay(IDirect3DDevice9* d,const Layout& layout,SolarShot shot=
     const float x=layout.x-.5f,y=layout.y-.5f,x2=x+canvasWidth*layout.scale,y2=y+canvasHeight*layout.scale;
     const OverlayVertex quad[]={{x,y,0,1,0,0},{x2,y,0,1,1,0},{x,y2,0,1,0,1},{x2,y2,0,1,1,1}};
     const HRESULT result=d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP,2,quad,sizeof(OverlayVertex));
-    if(atlas){
-        const bool species=!atlas->staffPending && atlas->overlay==AtlasOverlay::PlanetInventory &&
-            inventorySpeciesRows(atlas->inventoryTab);
+    if(universeView){
+        const bool species=!universeView->staffPending && universeView->overlay==UniverseOverlay::PlanetInventory &&
+            inventorySpeciesRows(universeView->inventoryTab);
         for(size_t i=0;i<inventoryPortraits.size();++i){
             auto& portrait=inventoryPortraits[i];
-            const auto key=species?atlas->inventory[i].artwork:AtlasView::InventoryArtwork{};
+            const auto key=species?universeView->inventory[i].artwork:UniverseView::InventoryArtwork{};
             if(!(key==portrait.key)){
                 if(portrait.image)portrait.image->Release();
                 portrait={key,loadCreationPortrait(d,key.instance,key.group,key.modelGroup)};
@@ -1563,134 +1563,134 @@ bool drawSolarHud(IDirect3DDevice9* d,const Orbit& orbit,const wchar_t* goal,con
     return drawOverlay(d,layout,shot);
 }
 namespace {
-struct AtlasButton { AtlasAction action; Rect bounds; const wchar_t* text; };
-constexpr AtlasButton atlasButtons[]{
-    {AtlasAction::Toggle,{1021,28,153,27},L"Меню"},
-    {AtlasAction::Previous,{864,103,39,31},L"‹"},
-    {AtlasAction::Next,{1127,103,39,31},L"›"},
-    {AtlasAction::EditSpecies,{864,275,145,30},L"Выбрать вид"},
-    {AtlasAction::Seed,{1021,275,145,30},L"Заселить"},
-    {AtlasAction::ObserveOcean,{1021,538,145,28},L"В океан"},
-    {AtlasAction::Settlement,{864,275,302,30},L"К поселению"},
-    {AtlasAction::Play,{864,422,302,30},L"Продолжить время"},
-    {AtlasAction::Observe,{864,461,145,31},L""},
-    {AtlasAction::Scale,{1021,461,145,31},L""},
-    {AtlasAction::SowCell,{864,538,145,28},L"Посеять клетки"},
-    {AtlasAction::NewGalaxy,{864,528,302,31},L"Создать галактику"},
-    {AtlasAction::Terraform,{864,507,302,23},L"Терраформирование"},
-    {AtlasAction::Cool,{864,163,49,31},L"−"},
-    {AtlasAction::Warm,{1117,163,49,31},L"+"},
-    {AtlasAction::ThinAir,{864,218,49,31},L"−"},
-    {AtlasAction::ThickenAir,{1117,218,49,31},L"+"},
-    {AtlasAction::Drain,{864,273,49,31},L"−"},
-    {AtlasAction::AddWater,{1117,273,49,31},L"+"},
-    {AtlasAction::StaffOfLife,{864,538,145,28},L"Посох Жизни"},
-    {AtlasAction::PlanetBuster,{1021,538,145,28},L"Уничтожить"},
-    {AtlasAction::Summary,{864,275,302,30},L"Сводка"},
-    {AtlasAction::FreeCamera,{864,538,145,28},L""},
-    {AtlasAction::NewPlanet,{864,578,145,28},L"Создать планету"},
-    {AtlasAction::EditObserved,{864,578,145,28},L"Редактировать"},
-    {AtlasAction::SaveAtlas,{1021,578,145,28},L"Сохранить"},
-    {AtlasAction::PlanetInventory,{864,613,302,30},L"Состав планеты"}
+struct UniverseButton { UniverseAction action; Rect bounds; const wchar_t* text; };
+constexpr UniverseButton universeButtons[]{
+    {UniverseAction::Toggle,{1021,28,153,27},L"Меню"},
+    {UniverseAction::Previous,{864,103,39,31},L"‹"},
+    {UniverseAction::Next,{1127,103,39,31},L"›"},
+    {UniverseAction::EditSpecies,{864,275,145,30},L"Выбрать вид"},
+    {UniverseAction::Seed,{1021,275,145,30},L"Заселить"},
+    {UniverseAction::ObserveOcean,{1021,538,145,28},L"В океан"},
+    {UniverseAction::Settlement,{864,275,302,30},L"К поселению"},
+    {UniverseAction::Play,{864,422,302,30},L"Продолжить время"},
+    {UniverseAction::Observe,{864,461,145,31},L""},
+    {UniverseAction::Scale,{1021,461,145,31},L""},
+    {UniverseAction::SowCell,{864,538,145,28},L"Посеять клетки"},
+    {UniverseAction::NewGalaxy,{864,528,302,31},L"Создать галактику"},
+    {UniverseAction::Terraform,{864,507,302,23},L"Терраформирование"},
+    {UniverseAction::Cool,{864,163,49,31},L"−"},
+    {UniverseAction::Warm,{1117,163,49,31},L"+"},
+    {UniverseAction::ThinAir,{864,218,49,31},L"−"},
+    {UniverseAction::ThickenAir,{1117,218,49,31},L"+"},
+    {UniverseAction::Drain,{864,273,49,31},L"−"},
+    {UniverseAction::AddWater,{1117,273,49,31},L"+"},
+    {UniverseAction::StaffOfLife,{864,538,145,28},L"Посох Жизни"},
+    {UniverseAction::PlanetBuster,{1021,538,145,28},L"Уничтожить"},
+    {UniverseAction::Summary,{864,275,302,30},L"Сводка"},
+    {UniverseAction::FreeCamera,{864,538,145,28},L""},
+    {UniverseAction::NewPlanet,{864,578,145,28},L"Создать планету"},
+    {UniverseAction::EditObserved,{864,578,145,28},L"Редактировать"},
+    {UniverseAction::SaveCampaign,{1021,578,145,28},L"Сохранить"},
+    {UniverseAction::PlanetInventory,{864,613,302,30},L"Состав планеты"}
 };
-constexpr Rect atlasTab{1020,26,155,31}, atlasPanel{842,17,340,638};
+constexpr Rect universeTab{1020,26,155,31}, universePanel{842,17,340,638};
 constexpr Rect staffPanel{859,17,323,174};
-int microscopeStatusTop(const AtlasView& view){return view.enabled[size_t(AtlasAction::EditObserved)]?289:255;}
-Rect microscopePanel(const AtlasView& view){
+int microscopeStatusTop(const UniverseView& view){return view.enabled[size_t(UniverseAction::EditObserved)]?289:255;}
+Rect microscopePanel(const UniverseView& view){
     return {859,17,323,microscopeStatusTop(view)+(view.actionStatus.empty()?12:48)-17};
 }
 constexpr Rect logisticsPanel{21,479,625,100};
 constexpr Rect sceneReport(bool microscope){return {21,microscope?548:590,625,65};}
-constexpr AtlasButton microscopeButtons[]{
-    {AtlasAction::Toggle,{1053,29,111,26},L"Меню"},
-    {AtlasAction::Play,{875,187,83,28},L"Продолжить"},
-    {AtlasAction::SaveAtlas,{963,187,92,28},L"Сохранить"},
-    {AtlasAction::Scale,{1060,187,104,28},L"На орбиту"},
-    {AtlasAction::Observe,{875,221,289,28},L"К поверхности"},
-    {AtlasAction::EditObserved,{875,255,289,28},L"Редактировать"}
+constexpr UniverseButton microscopeButtons[]{
+    {UniverseAction::Toggle,{1053,29,111,26},L"Меню"},
+    {UniverseAction::Play,{875,187,83,28},L"Продолжить"},
+    {UniverseAction::SaveCampaign,{963,187,92,28},L"Сохранить"},
+    {UniverseAction::Scale,{1060,187,104,28},L"На орбиту"},
+    {UniverseAction::Observe,{875,221,289,28},L"К поверхности"},
+    {UniverseAction::EditObserved,{875,255,289,28},L"Редактировать"}
 };
-constexpr AtlasButton atlasMenu[]{
-    {AtlasAction::Toggle,{456,217,288,36},L"Продолжить"},
-    {AtlasAction::History,{456,269,288,36},L"История"},
-    {AtlasAction::LeaveStage,{456,321,288,36},L"В главное меню"},
-    {AtlasAction::PlanetInventory,{456,373,288,36},L"Состав планеты"}
+constexpr UniverseButton universeMenu[]{
+    {UniverseAction::Toggle,{456,217,288,36},L"Продолжить"},
+    {UniverseAction::History,{456,269,288,36},L"История"},
+    {UniverseAction::LeaveStage,{456,321,288,36},L"В главное меню"},
+    {UniverseAction::PlanetInventory,{456,373,288,36},L"Состав планеты"}
 };
-constexpr AtlasButton busterMenu[]{
-    {AtlasAction::ConfirmBuster,{456,263,288,36},L"Уничтожить планету"},
-    {AtlasAction::Toggle,{456,315,288,36},L"Отмена"}
+constexpr UniverseButton busterMenu[]{
+    {UniverseAction::ConfirmBuster,{456,263,288,36},L"Уничтожить планету"},
+    {UniverseAction::Toggle,{456,315,288,36},L"Отмена"}
 };
-constexpr AtlasButton planetButtons[]{
-    {AtlasAction::NamePlanet,{864,68,302,29},L""},
-    {AtlasAction::TerrainPrevious,{864,106,42,27},L"‹"},
-    {AtlasAction::TerrainNext,{1124,106,42,27},L"›"},
-    {AtlasAction::Cool,{864,151,42,27},L"−"},
-    {AtlasAction::Warm,{1124,151,42,27},L"+"},
-    {AtlasAction::ThinAir,{864,186,42,27},L"−"},
-    {AtlasAction::ThickenAir,{1124,186,42,27},L"+"},
-    {AtlasAction::Drain,{864,221,42,27},L"−"},
-    {AtlasAction::AddWater,{1124,221,42,27},L"+"},
-    {AtlasAction::OrbitCloser,{864,256,42,27},L"−"},
-    {AtlasAction::OrbitFarther,{1124,256,42,27},L"+"},
-    {AtlasAction::RaiseTerrain,{864,311,94,28},L"Поднять"},
-    {AtlasAction::LowerTerrain,{967,311,94,28},L"Углубить"},
-    {AtlasAction::SmoothTerrain,{1070,311,96,28},L"Сгладить"},
-    {AtlasAction::BrushSmaller,{864,353,42,27},L"−"},
-    {AtlasAction::BrushLarger,{1124,353,42,27},L"+"},
-    {AtlasAction::BrushWeaker,{864,388,42,27},L"−"},
-    {AtlasAction::BrushStronger,{1124,388,42,27},L"+"},
-    {AtlasAction::UndoBrush,{864,435,302,29},L"Отменить мазок"},
-    {AtlasAction::Toggle,{864,566,145,30},L"Отмена"},
-    {AtlasAction::CommitPlanet,{1021,566,145,30},L"Создать"}
+constexpr UniverseButton planetButtons[]{
+    {UniverseAction::NamePlanet,{864,68,302,29},L""},
+    {UniverseAction::TerrainPrevious,{864,106,42,27},L"‹"},
+    {UniverseAction::TerrainNext,{1124,106,42,27},L"›"},
+    {UniverseAction::Cool,{864,151,42,27},L"−"},
+    {UniverseAction::Warm,{1124,151,42,27},L"+"},
+    {UniverseAction::ThinAir,{864,186,42,27},L"−"},
+    {UniverseAction::ThickenAir,{1124,186,42,27},L"+"},
+    {UniverseAction::Drain,{864,221,42,27},L"−"},
+    {UniverseAction::AddWater,{1124,221,42,27},L"+"},
+    {UniverseAction::OrbitCloser,{864,256,42,27},L"−"},
+    {UniverseAction::OrbitFarther,{1124,256,42,27},L"+"},
+    {UniverseAction::RaiseTerrain,{864,311,94,28},L"Поднять"},
+    {UniverseAction::LowerTerrain,{967,311,94,28},L"Углубить"},
+    {UniverseAction::SmoothTerrain,{1070,311,96,28},L"Сгладить"},
+    {UniverseAction::BrushSmaller,{864,353,42,27},L"−"},
+    {UniverseAction::BrushLarger,{1124,353,42,27},L"+"},
+    {UniverseAction::BrushWeaker,{864,388,42,27},L"−"},
+    {UniverseAction::BrushStronger,{1124,388,42,27},L"+"},
+    {UniverseAction::UndoBrush,{864,435,302,29},L"Отменить мазок"},
+    {UniverseAction::Toggle,{864,566,145,30},L"Отмена"},
+    {UniverseAction::CommitPlanet,{1021,566,145,30},L"Создать"}
 };
-constexpr AtlasButton closeSummary{AtlasAction::Toggle,{510,470,180,33},L"Закрыть"};
-constexpr AtlasButton inventoryNavigation[]{
-    {AtlasAction::Previous,{330,523,85,33},L"‹"},
-    {AtlasAction::InventoryCancelPreview,{330,523,129,33},L"Сбросить"},
-    {AtlasAction::Toggle,{510,523,180,33},L"Закрыть"},
-    {AtlasAction::Next,{785,523,85,33},L"›"}
+constexpr UniverseButton closeSummary{UniverseAction::Toggle,{510,470,180,33},L"Закрыть"};
+constexpr UniverseButton inventoryNavigation[]{
+    {UniverseAction::Previous,{330,523,85,33},L"‹"},
+    {UniverseAction::InventoryCancelPreview,{330,523,129,33},L"Сбросить"},
+    {UniverseAction::Toggle,{510,523,180,33},L"Закрыть"},
+    {UniverseAction::Next,{785,523,85,33},L"›"}
 };
-constexpr AtlasButton libraryCreate{AtlasAction::InventoryCreateSpecies,{728,565,142,33},L"Создать вид"};
-constexpr AtlasButton inventoryTabs[]{
-    {AtlasAction::InventoryEcology,{462,103,106,33},L"Экосистема"},
-    {AtlasAction::InventorySpecies,{575,103,76,33},L"Виды"},
-    {AtlasAction::InventoryJournal,{658,103,86,33},L"Журнал"},
-    {AtlasAction::InventoryColonies,{751,103,92,33},L"Колонии"},
-    {AtlasAction::InventoryIntroduce,{850,103,99,33},L"Добавить"}
+constexpr UniverseButton libraryCreate{UniverseAction::InventoryCreateSpecies,{728,565,142,33},L"Создать вид"};
+constexpr UniverseButton inventoryTabs[]{
+    {UniverseAction::InventoryEcology,{462,103,106,33},L"Экосистема"},
+    {UniverseAction::InventorySpecies,{575,103,76,33},L"Виды"},
+    {UniverseAction::InventoryJournal,{658,103,86,33},L"Журнал"},
+    {UniverseAction::InventoryColonies,{751,103,92,33},L"Колонии"},
+    {UniverseAction::InventoryIntroduce,{850,103,99,33},L"Добавить"}
 };
-bool inventoryTabVisible(const AtlasView& view,AtlasAction action){
-    return view.inventoryTab!=InventoryTab::Library && (action!=AtlasAction::InventoryIntroduce ||
+bool inventoryTabVisible(const UniverseView& view,UniverseAction action){
+    return view.inventoryTab!=InventoryTab::Library && (action!=UniverseAction::InventoryIntroduce ||
         view.enabled[size_t(action)] || view.inventoryTab==InventoryTab::Introduce);
 }
 constexpr Rect inventoryAction(size_t row,InventoryTab tab){
     return {inventorySpeciesRows(tab)?790:727,inventoryFirstRow+inventoryRowHeight*int(row)+4,143,31};
 }
 constexpr Rect inventoryFind(size_t row){return {659,inventoryFirstRow+inventoryRowHeight*int(row)+4,121,31};}
-void atlasOverlayButton(Canvas& canvas,const AtlasButton& button){
+void universeOverlayButton(Canvas& canvas,const UniverseButton& button){
     native(canvas,button.bounds,blueStrip);
     canvas.label({button.bounds.x,button.bounds.y+7,button.bounds.w,24},button.text,1,ink,false,true);
 }
 }
-AtlasAction atlasHit(const Orbit& orbit,ScreenPoint pointer,const AtlasView& view){
-    if(view.staffPending)return AtlasAction::Panel;
+UniverseAction universeHit(const Orbit& orbit,ScreenPoint pointer,const UniverseView& view){
+    if(view.staffPending)return UniverseAction::Panel;
     const auto point=Layout(orbit).local(pointer);
-    if(view.overlay==AtlasOverlay::Menu){
-        for(const auto& button:atlasMenu)if(button.bounds.contains(point))
-            return button.action!=AtlasAction::PlanetInventory || view.enabled[size_t(button.action)]?button.action:AtlasAction::Panel;
-        return AtlasAction::Panel;
+    if(view.overlay==UniverseOverlay::Menu){
+        for(const auto& button:universeMenu)if(button.bounds.contains(point))
+            return button.action!=UniverseAction::PlanetInventory || view.enabled[size_t(button.action)]?button.action:UniverseAction::Panel;
+        return UniverseAction::Panel;
     }
-    if(view.overlay==AtlasOverlay::ConfirmBuster){
+    if(view.overlay==UniverseOverlay::ConfirmBuster){
         for(const auto& button:busterMenu)if(button.bounds.contains(point))return button.action;
-        return AtlasAction::Panel;
+        return UniverseAction::Panel;
     }
-    if(view.overlay==AtlasOverlay::PlanetEditor){
+    if(view.overlay==UniverseOverlay::PlanetEditor){
         for(const auto& button:planetButtons)
             if(button.bounds.contains(point))
-                return view.enabled[size_t(button.action)]?button.action:AtlasAction::Panel;
-        return atlasPanel.contains(point)?AtlasAction::Panel:AtlasAction::None;
+                return view.enabled[size_t(button.action)]?button.action:UniverseAction::Panel;
+        return universePanel.contains(point)?UniverseAction::Panel:UniverseAction::None;
     }
-    if(view.overlay==AtlasOverlay::Summary)
-        return closeSummary.bounds.contains(point)?AtlasAction::Toggle:AtlasAction::Panel;
-    if(view.overlay==AtlasOverlay::PlanetInventory){
+    if(view.overlay==UniverseOverlay::Summary)
+        return closeSummary.bounds.contains(point)?UniverseAction::Toggle:UniverseAction::Panel;
+    if(view.overlay==UniverseOverlay::PlanetInventory){
         for(const auto& button:inventoryTabs)
             if(inventoryTabVisible(view,button.action) && button.bounds.contains(point))return button.action;
         for(const auto& button:inventoryNavigation)
@@ -1699,25 +1699,25 @@ AtlasAction atlasHit(const Orbit& orbit,ScreenPoint pointer,const AtlasView& vie
            libraryCreate.bounds.contains(point))return libraryCreate.action;
         for(size_t row=0;row<view.inventory.size();++row){
             if(view.inventory[row].action && inventoryAction(row,view.inventoryTab).contains(point))
-                return AtlasAction(size_t(AtlasAction::InventoryRowFirst)+row);
+                return UniverseAction(size_t(UniverseAction::InventoryRowFirst)+row);
             if(view.inventory[row].find && inventoryFind(row).contains(point))
-                return AtlasAction(size_t(AtlasAction::InventoryFindFirst)+row);
+                return UniverseAction(size_t(UniverseAction::InventoryFindFirst)+row);
         }
-        return AtlasAction::Panel;
+        return UniverseAction::Panel;
     }
-    if(!view.open)return atlasTab.contains(point)?AtlasAction::Toggle:AtlasAction::None;
+    if(!view.open)return universeTab.contains(point)?UniverseAction::Toggle:UniverseAction::None;
     if(((!view.sceneEvent.empty() || !view.deathReport.empty()) && sceneReport(view.microscope).contains(point)) ||
-       (!view.communityStocks[0].empty() && logisticsPanel.contains(point)))return AtlasAction::Panel;
+       (!view.communityStocks[0].empty() && logisticsPanel.contains(point)))return UniverseAction::Panel;
     if(view.microscope){
         for(const auto& button:microscopeButtons)
             if(button.bounds.contains(point) && view.enabled[size_t(button.action)])return button.action;
-        return microscopePanel(view).contains(point)?AtlasAction::Panel:AtlasAction::None;
+        return microscopePanel(view).contains(point)?UniverseAction::Panel:UniverseAction::None;
     }
-    for(const auto& button:atlasButtons)
+    for(const auto& button:universeButtons)
         if(button.bounds.contains(point) && view.enabled[size_t(button.action)])return button.action;
-    return atlasPanel.contains(point)?AtlasAction::Panel:AtlasAction::None;
+    return universePanel.contains(point)?UniverseAction::Panel:UniverseAction::None;
 }
-bool drawAtlas(IDirect3DDevice9* d,const Orbit& orbit,const AtlasView& view){
+bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& view){
     if(!d || !configureTexture(d))return false;
     const Layout layout(orbit);
     std::wstring signature=view.title+L"\n"+view.location+L"\n"+view.system+L"\n"+view.climate+L"\n"+view.species+L"\n"+
@@ -1746,9 +1746,9 @@ bool drawAtlas(IDirect3DDevice9* d,const Orbit& orbit,const AtlasView& view){
     }
     signature+=wchar_t(L'0'+int(view.brush));
     signature+=view.namingPlanet?L'1':L'0';
-    static std::wstring lastAtlas;
-    static ULONGLONG atlasUpload=0;
-    if(!lastUpload || lastUpload!=atlasUpload || lastAtlas!=signature){
+    static std::wstring lastUniverseSignature;
+    static ULONGLONG universeUpload=0;
+    if(!lastUpload || lastUpload!=universeUpload || lastUniverseSignature!=signature){
         canvas->clear();chrome.clear();radioPortrait={};
         if(view.staffPending){
             workshopPanel(*canvas,staffPanel);
@@ -1762,19 +1762,19 @@ bool drawAtlas(IDirect3DDevice9* d,const Orbit& orbit,const AtlasView& view){
             if(filled)native(*canvas,{track.x,track.y,filled,track.h},blueStrip);
             const auto percent=std::to_wstring(progress)+L"%";
             canvas->label({1116,144,48,20},percent.c_str(),0,pale,false,true);
-        }else if(view.overlay==AtlasOverlay::Menu){
-            const bool inventory=view.enabled[size_t(AtlasAction::PlanetInventory)];
+        }else if(view.overlay==UniverseOverlay::Menu){
+            const bool inventory=view.enabled[size_t(UniverseAction::PlanetInventory)];
             workshopPanel(*canvas,{417,144,366,inventory?290:245});
             canvas->label({440,170,320,35},L"Вселенная",2,ink,false,true);
-            for(const auto& button:atlasMenu)
-                if(button.action!=AtlasAction::PlanetInventory || inventory)atlasOverlayButton(*canvas,button);
-        }else if(view.overlay==AtlasOverlay::ConfirmBuster){
+            for(const auto& button:universeMenu)
+                if(button.action!=UniverseAction::PlanetInventory || inventory)universeOverlayButton(*canvas,button);
+        }else if(view.overlay==UniverseOverlay::ConfirmBuster){
             workshopPanel(*canvas,{417,144,366,245});
             canvas->label({440,166,320,28},view.title.c_str(),2,ink,false,true);
             canvas->label({440,207,320,43},L"Планета и вся жизнь на ней исчезнут.",0,ink,true,true);
-            for(const auto& button:busterMenu)atlasOverlayButton(*canvas,button);
-        }else if(view.overlay==AtlasOverlay::PlanetEditor){
-            workshopPanel(*canvas,atlasPanel);
+            for(const auto& button:busterMenu)universeOverlayButton(*canvas,button);
+        }else if(view.overlay==UniverseOverlay::PlanetEditor){
+            workshopPanel(*canvas,universePanel);
             canvas->label({864,31,302,26},L"РЕДАКТОР ПЛАНЕТЫ",1,gold);
             for(unsigned row=0;row<view.planetEditor.size();++row){
                 constexpr int top[]{109,259,356,391};
@@ -1785,11 +1785,11 @@ bool drawAtlas(IDirect3DDevice9* d,const Orbit& orbit,const AtlasView& view){
             for(const auto& button:planetButtons){
                 const bool enabled=view.enabled[size_t(button.action)];
                 const bool selected=button.action==view.brush ||
-                    (button.action==AtlasAction::NamePlanet && view.namingPlanet);
-                const bool brush=button.action==AtlasAction::RaiseTerrain || button.action==AtlasAction::LowerTerrain ||
-                    button.action==AtlasAction::SmoothTerrain;
+                    (button.action==UniverseAction::NamePlanet && view.namingPlanet);
+                const bool brush=button.action==UniverseAction::RaiseTerrain || button.action==UniverseAction::LowerTerrain ||
+                    button.action==UniverseAction::SmoothTerrain;
                 native(*canvas,button.bounds,enabled && (!brush || selected)?blueStrip:grayStrip);
-                const auto text=button.action==AtlasAction::NamePlanet?view.title.c_str():button.text;
+                const auto text=button.action==UniverseAction::NamePlanet?view.title.c_str():button.text;
                 canvas->label({button.bounds.x,button.bounds.y+5,button.bounds.w,23},text,1,
                               selected?gold:enabled?ink:pale,false,true);
             }
@@ -1797,12 +1797,12 @@ bool drawAtlas(IDirect3DDevice9* d,const Orbit& orbit,const AtlasView& view){
             canvas->label({864,509,302,48},view.outcome.c_str(),0,gold,true,true);
             native(*canvas,{169,620,494,33},plaque);
             canvas->label({175,627,482,22},L"ЛКМ — кисть · ПКМ — вращение · Колесо — масштаб",1,pale,false,true);
-        }else if(view.overlay==AtlasOverlay::Summary){
+        }else if(view.overlay==UniverseOverlay::Summary){
             workshopPanel(*canvas,{294,111,612,410});
             canvas->label({321,134,558,33},view.title.c_str(),2,ink);
             canvas->label({321,181,558,277},view.details.c_str(),1,ink,true);
-            atlasOverlayButton(*canvas,closeSummary);
-        }else if(view.overlay==AtlasOverlay::PlanetInventory){
+            universeOverlayButton(*canvas,closeSummary);
+        }else if(view.overlay==UniverseOverlay::PlanetInventory){
             workshopPanel(*canvas,{236,85,728,522});
             const bool library=view.inventoryTab==InventoryTab::Library;
             canvas->label({inventoryLeft,107,library?inventoryContentWidth:193,30},view.title.c_str(),2,ink);
@@ -1836,23 +1836,23 @@ bool drawAtlas(IDirect3DDevice9* d,const Orbit& orbit,const AtlasView& view){
                     canvas->label({left,y,width,23},row.name.c_str(),1,ink);
                     canvas->label({left,y+22,width,29},row.status.c_str(),0,pale,true);
                 }
-                if(row.action)atlasOverlayButton(*canvas,{AtlasAction::None,inventoryAction(i,view.inventoryTab),row.action});
-                if(row.find)atlasOverlayButton(*canvas,{AtlasAction::None,inventoryFind(i),row.find});
+                if(row.action)universeOverlayButton(*canvas,{UniverseAction::None,inventoryAction(i,view.inventoryTab),row.action});
+                if(row.find)universeOverlayButton(*canvas,{UniverseAction::None,inventoryFind(i),row.find});
             }
             for(const auto& button:inventoryNavigation){
                 if(!view.enabled[size_t(button.action)])continue;
-                if(library && button.action==AtlasAction::Toggle)
-                    atlasOverlayButton(*canvas,{button.action,button.bounds,L"Назад"});
-                else atlasOverlayButton(*canvas,button);
+                if(library && button.action==UniverseAction::Toggle)
+                    universeOverlayButton(*canvas,{button.action,button.bounds,L"Назад"});
+                else universeOverlayButton(*canvas,button);
             }
             const bool create=library && view.enabled[size_t(libraryCreate.action)];
-            if(create)atlasOverlayButton(*canvas,libraryCreate);
+            if(create)universeOverlayButton(*canvas,libraryCreate);
             canvas->label({416,527,87,22},view.outcome.c_str(),0,pale,false,true);
             canvas->label({inventoryLeft,566,create?libraryCreate.bounds.x-inventoryLeft-12:inventoryContentWidth,33},
                 view.milestone.c_str(),0,gold,true);
         }else if(!view.open){
-            native(*canvas,atlasTab,blueStrip);
-            canvas->label({atlasTab.x,atlasTab.y+6,atlasTab.w,20},L"Вселенная",1,ink,false,true);
+            native(*canvas,universeTab,blueStrip);
+            canvas->label({universeTab.x,universeTab.y+6,universeTab.w,20},L"Вселенная",1,ink,false,true);
         }else if(view.microscope){
             workshopPanel(*canvas,microscopePanel(view));
             canvas->label({875,30,170,21},L"ЖИЗНЬ В ОКЕАНЕ",0,pale);
@@ -1863,9 +1863,9 @@ bool drawAtlas(IDirect3DDevice9* d,const Orbit& orbit,const AtlasView& view){
             canvas->label({875,155,289,26},view.milestone.c_str(),0,ink,true);
             for(const auto& button:microscopeButtons){
                 const bool enabled=view.enabled[size_t(button.action)];
-                if(!enabled && (button.action==AtlasAction::Observe || button.action==AtlasAction::EditObserved))continue;
+                if(!enabled && (button.action==UniverseAction::Observe || button.action==UniverseAction::EditObserved))continue;
                 native(*canvas,button.bounds,enabled?blueStrip:grayStrip);
-                const auto* label=button.action==AtlasAction::Play && view.playing?L"Пауза":button.text;
+                const auto* label=button.action==UniverseAction::Play && view.playing?L"Пауза":button.text;
                 canvas->label({button.bounds.x,button.bounds.y+5,button.bounds.w,20},label,0,enabled?ink:pale,false,true);
             }
             if(!view.actionStatus.empty())
@@ -1873,7 +1873,7 @@ bool drawAtlas(IDirect3DDevice9* d,const Orbit& orbit,const AtlasView& view){
             native(*canvas,{370,627,460,34},plaque);
             canvas->label({380,635,440,20},L"ЛКМ — выбрать клетку · ПКМ — осмотр · Колесо — масштаб",0,pale,false,true);
         }else{
-            workshopPanel(*canvas,atlasPanel);
+            workshopPanel(*canvas,universePanel);
             canvas->label({864,31,154,24},L"ВСЕЛЕННАЯ",1,ink);
             canvas->label({864,61,302,24},view.location.c_str(),1,pale,false,true);
             canvas->label({864,83,302,20},view.system.c_str(),0,pale,false,true);
@@ -1888,25 +1888,25 @@ bool drawAtlas(IDirect3DDevice9* d,const Orbit& orbit,const AtlasView& view){
             canvas->label({864,197,302,22},view.wildlifeCensus.c_str(),0,pale);
             canvas->label({864,320,302,45},view.outcome.c_str(),1,ink,true);
             canvas->label({864,369,302,44},view.milestone.c_str(),0,pale,true);
-            for(const auto& button:atlasButtons){
-                if(button.action==AtlasAction::Observe && view.observe.empty())continue;
-                const bool cell=button.action==AtlasAction::SowCell;
-                if((cell && view.universe) || (button.action==AtlasAction::NewGalaxy && !view.universe))continue;
+            for(const auto& button:universeButtons){
+                if(button.action==UniverseAction::Observe && view.observe.empty())continue;
+                const bool cell=button.action==UniverseAction::SowCell;
+                if((cell && view.universe) || (button.action==UniverseAction::NewGalaxy && !view.universe))continue;
                 const bool enabled=view.enabled[size_t(button.action)];
-                const bool showProtectedBomb=view.terraforming && button.action==AtlasAction::PlanetBuster;
-                if(!enabled && !showProtectedBomb && (cell || button.action==AtlasAction::EditSpecies || button.action==AtlasAction::Seed ||
-                                button.action==AtlasAction::Settlement || button.action>=AtlasAction::Terraform))continue;
+                const bool showProtectedBomb=view.terraforming && button.action==UniverseAction::PlanetBuster;
+                if(!enabled && !showProtectedBomb && (cell || button.action==UniverseAction::EditSpecies || button.action==UniverseAction::Seed ||
+                                button.action==UniverseAction::Settlement || button.action>=UniverseAction::Terraform))continue;
                 native(*canvas,button.bounds,enabled?blueStrip:grayStrip);
-                const auto label=button.action==AtlasAction::Observe?view.observe.c_str():
-                    button.action==AtlasAction::FreeCamera?view.freeCamera.c_str():
-                    button.action==AtlasAction::Scale?view.scale.c_str():
-                    button.action==AtlasAction::Terraform && view.terraforming?L"Готово":
-                    button.action==AtlasAction::Play && view.playing?L"Пауза":button.text;
+                const auto label=button.action==UniverseAction::Observe?view.observe.c_str():
+                    button.action==UniverseAction::FreeCamera?view.freeCamera.c_str():
+                    button.action==UniverseAction::Scale?view.scale.c_str():
+                    button.action==UniverseAction::Terraform && view.terraforming?L"Готово":
+                    button.action==UniverseAction::Play && view.playing?L"Пауза":button.text;
                 canvas->label({button.bounds.x,button.bounds.y+5,button.bounds.w,23},label,1,
                               enabled?ink:pale,false,true);
             }
         }
-        if(view.open && !view.staffPending && view.overlay==AtlasOverlay::None){
+        if(view.open && !view.staffPending && view.overlay==UniverseOverlay::None){
             if(!view.sceneEvent.empty() || !view.deathReport.empty()){
                 const auto report=sceneReport(view.microscope);
                 workshopPanel(*canvas,report);
@@ -1927,8 +1927,8 @@ bool drawAtlas(IDirect3DDevice9* d,const Orbit& orbit,const AtlasView& view){
             }
         }
         if(!publishTexture()){lastUpload=0;return false;}
-        lastUpload=atlasUpload=GetTickCount64();
-        lastAtlas=std::move(signature);
+        lastUpload=universeUpload=GetTickCount64();
+        lastUniverseSignature=std::move(signature);
         lastSolar=lastFlight=lastEditor=false;
     }
     return drawOverlay(d,layout,SolarShot::None,&view);

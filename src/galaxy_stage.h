@@ -12,22 +12,22 @@
 #include "galaxy_evolution.h"
 
 namespace galaxy_stage {
-inline constexpr std::string_view atlasMagic="GALAXY";
-enum class AtlasSchema : unsigned {
+inline constexpr std::string_view campaignMagic="GALAXY";
+enum class CampaignSchema : unsigned {
     Invalid, Worlds, Lineages, Galaxies, Ecosystems, StaffOfLife, Sectors, PlayerFounders, EditedBranches, Habitats,
     Settlements, DestroyedWorlds, CreatedWorlds, FoodWebs, WildlifeRoster, WildlifeIndividuals, ObservedEvents, PlayerHerd
 };
-inline constexpr auto currentAtlasSchema=AtlasSchema::PlayerHerd;
-inline AtlasSchema readAtlasSchema(std::string_view header){
-    if(header.substr(0,atlasMagic.size())!=atlasMagic)return AtlasSchema::Invalid;
-    header.remove_prefix(atlasMagic.size());
-    if(header.empty() || header.front()=='0')return AtlasSchema::Invalid;
+inline constexpr auto currentCampaignSchema=CampaignSchema::PlayerHerd;
+inline CampaignSchema readCampaignSchema(std::string_view header){
+    if(header.substr(0,campaignMagic.size())!=campaignMagic)return CampaignSchema::Invalid;
+    header.remove_prefix(campaignMagic.size());
+    if(header.empty() || header.front()=='0')return CampaignSchema::Invalid;
     unsigned version=0;
     const auto end=header.data()+header.size();
     const auto result=std::from_chars(header.data(),end,version);
-    if(result.ec!=std::errc{} || result.ptr!=end || version>unsigned(currentAtlasSchema))
-        return AtlasSchema::Invalid;
-    return AtlasSchema(version);
+    if(result.ec!=std::errc{} || result.ptr!=end || version>unsigned(currentCampaignSchema))
+        return CampaignSchema::Invalid;
+    return CampaignSchema(version);
 }
 constexpr uint32_t mixSeed(uint32_t seed){
     seed^=seed>>16;
@@ -143,7 +143,7 @@ constexpr bool canResumeSettlementRefresh(SettlementRefresh requested,Settlement
 }
 enum class SettlementBuild { SaveRejected, Unavailable, Built };
 template<class Save,class Build>
-SettlementBuild buildAtlasSettlement(bool& owned,Save save,Build build){
+SettlementBuild buildUniverseSettlement(bool& owned,Save save,Build build){
     if(!owned){
         owned=true;
         if(!save()){

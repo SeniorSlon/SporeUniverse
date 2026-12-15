@@ -1,25 +1,17 @@
-name: Предложение / Feature request
-description: Предложите улучшение игрового сценария или проекта. Suggest a gameplay or project improvement.
+name: Предложить идею / Suggest an idea
+description: Чего вам не хватает в игре или проекте? What would you like to see in the game or project?
 body:
-- type: textarea
-  id: scenario
-  attributes:
-    label: Сценарий / Use case
-    description: Что вы хотите сделать и что мешает сейчас? What are you trying to do and what gets in the way?
-  validations:
-    required: true
 - type: textarea
   id: outcome
   attributes:
-    label: Желаемый результат / Desired outcome
-    description: Как игрок или участник поймёт, что изменение работает? How would a player or contributor tell it
-      works?
+    label: Что хотелось бы добавить или изменить? / What would you add or change?
+    placeholder: |
+      Хочу узнавать, когда мои существа основали первую колонию, чтобы успеть туда заглянуть.
+      I'd love a notification when my creatures start their first colony so I can go and see it.
   validations:
     required: true
 - type: textarea
-  id: alternatives
+  id: scenario
   attributes:
-    label: Варианты / Alternatives
-    description: Какие варианты уже пробовали? What alternatives have you considered?
-  validations:
-    required: false
+    label: Когда это пригодится? / When would this help?
+    description: Если хотите, приведите пример из игры. Feel free to share an example from your game.

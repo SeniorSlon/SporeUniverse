@@ -1,40 +1,33 @@
-name: Ошибка / Bug
-description: Опишите одно воспроизводимое отклонение. Report one problem you can reproduce.
+name: Сообщить о проблеме / Report a problem
+description: Расскажите, что случилось, даже если это было один раз. Tell us what happened, even if it only happened once.
 body:
-- type: input
-  id: version
+- type: textarea
+  id: result
   attributes:
-    label: Версия мода / Mod version
-    description: Номер релиза или коммит сборки. Release number or build commit.
-  validations:
-    required: true
-- type: input
-  id: environment
-  attributes:
-    label: Игра и окружение / Game and environment
-    description: Издание Spore, ОС, загрузчик, другие моды. Spore edition, OS, launcher and other mods.
+    label: Что случилось? / What happened?
+    description: Что вы делали, чего ожидали и что увидели? What did you try, what did you expect and what did you see?
+    placeholder: |
+      Выбрал свободную звезду. Вижу пять обычных этапов, а «Вселенной» нет.
+      I picked an unused star. I see the five usual stages, but Universe is missing.
   validations:
     required: true
 - type: textarea
   id: steps
   attributes:
-    label: Шаги / Steps to reproduce
-    description: С какого этапа начать и что нажать? Для Стива укажите первый или повторный визит и ответ. Give
-      the starting stage and actions. For Steve, include the visit and choice.
-  validations:
-    required: true
-- type: textarea
-  id: result
+    label: Как это повторить? / How can we reproduce it?
+    description: Если помните, укажите этап и что нажимали. Для Стива важны номер визита и ответ. If you remember, tell us the stage and what you clicked. For Steve, include the visit and your answer.
+- type: input
+  id: version
   attributes:
-    label: Ожидание и результат / Expected and actual result
-    description: Что должно было произойти и что вы увидели? What did you expect and what happened?
-  validations:
-    required: true
+    label: Версия мода / Mod version
+    description: Если знаете, укажите номер выпуска или коммит. Release number or build commit, if known.
+- type: input
+  id: environment
+  attributes:
+    label: Игра и другие моды / Game and other mods
+    description: Издание Spore, ОС, загрузчик и другие моды, если знаете. Spore edition, OS, launcher and other mods, if known.
 - type: textarea
   id: evidence
   attributes:
-    label: Дополнительно / Supporting evidence
-    description: Можно приложить кадр или фрагмент лога без личных данных. Optionally attach a screenshot or a redacted
-      log excerpt.
-  validations:
-    required: false
+    label: Скриншот, видео или лог / Screenshot, video or log
+    description: Перед отправкой уберите личные данные. Remove personal details before posting.

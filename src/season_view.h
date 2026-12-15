@@ -52,17 +52,17 @@ EditorAction editorHit(const Orbit&,ScreenPoint,int tab);
 int handleHit(const Orbit&,ScreenPoint marker,ScreenPoint pointer);
 bool editorBounds(const Orbit&,EditorAction,ScreenPoint&,int tab);
 bool drawEditorHud(IDirect3DDevice9*,const Orbit&,const season::Appearance&,int adding,int selected,bool canUndo,bool symmetry,bool playing,int tab,ScreenPoint marker,ScreenPoint pointer,bool pointerDown,bool evolution);
-enum class AtlasAction { None, Toggle, Previous, Next, EditSpecies, Seed, Settlement, SowCell, Play, Observe, Scale,
-    NewGalaxy, Terraform, Cool, Warm, ThinAir, ThickenAir, Drain, AddWater, StaffOfLife, FreeCamera, SaveAtlas,
+enum class UniverseAction { None, Toggle, Previous, Next, EditSpecies, Seed, Settlement, SowCell, Play, Observe, Scale,
+    NewGalaxy, Terraform, Cool, Warm, ThinAir, ThickenAir, Drain, AddWater, StaffOfLife, FreeCamera, SaveCampaign,
     History, LeaveStage, Panel, ObserveOcean, PlanetBuster, ConfirmBuster, Summary, NewPlanet, NamePlanet, TerrainPrevious, TerrainNext, RaiseTerrain, LowerTerrain,
     SmoothTerrain, BrushSmaller, BrushLarger, BrushWeaker, BrushStronger, OrbitCloser, OrbitFarther,
     UndoBrush, CommitPlanet, PlanetInventory, InventoryEcology, InventorySpecies, InventoryJournal, InventoryCancelPreview,
     InventoryRowFirst, InventoryRowLast=InventoryRowFirst+5, InventoryFindFirst, InventoryFindLast=InventoryFindFirst+5,
     InventoryIntroduce, InventoryCreateSpecies, EditObserved, InventoryColonies, Count };
-enum class AtlasOverlay { None, Menu, ConfirmBuster, Summary, PlanetEditor, PlanetInventory };
+enum class UniverseOverlay { None, Menu, ConfirmBuster, Summary, PlanetEditor, PlanetInventory };
 enum class InventoryTab { Ecology, Species, Journal, Colonies, Introduce, Library };
 inline constexpr size_t planetInventoryPageSize=6;
-struct AtlasView {
+struct UniverseView {
     std::wstring title, location, system, climate, species, wildlifeCensus, outcome, milestone, scale, observe, section, freeCamera, details;
     std::wstring sceneEvent,deathReport,cargo,actionStatus;
     std::array<std::wstring,2> communityStocks;
@@ -83,15 +83,15 @@ struct AtlasView {
     };
     std::array<InventoryRow,planetInventoryPageSize> inventory;
     InventoryTab inventoryTab=InventoryTab::Species;
-    AtlasAction brush=AtlasAction::None;
+    UniverseAction brush=UniverseAction::None;
     bool namingPlanet=false;
-    std::array<bool,size_t(AtlasAction::Count)> enabled{};
+    std::array<bool,size_t(UniverseAction::Count)> enabled{};
     bool open=false, playing=false, universe=false, terraforming=false, microscope=false, staffPending=false;
     int staffProgress=0;
-    AtlasOverlay overlay=AtlasOverlay::None;
+    UniverseOverlay overlay=UniverseOverlay::None;
 };
-bool drawAtlas(IDirect3DDevice9*,const Orbit&,const AtlasView&);
-AtlasAction atlasHit(const Orbit&,ScreenPoint,const AtlasView&);
+bool drawUniverse(IDirect3DDevice9*,const Orbit&,const UniverseView&);
+UniverseAction universeHit(const Orbit&,ScreenPoint,const UniverseView&);
 bool hasNativeSkin();
 void release();
 }

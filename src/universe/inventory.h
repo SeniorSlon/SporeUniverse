@@ -11,7 +11,7 @@ struct InventoryActions { RowAction primary,secondary; };
 InventoryActions inventoryActions(const InventoryEntry& entry,InventoryTab tab,
                                   std::optional<InventoryTask> preview,bool blocked);
 InventoryActions currentInventoryActions(const InventoryEntry& entry);
-void handleInventoryAction(AtlasAction action);
+void handleInventoryAction(UniverseAction action);
 void fillPlanetInventory(cPlanetRecord& record);
 void openPlanetInventory(cPlanetRecord& record);
 void closePlanetInventory();

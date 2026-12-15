@@ -87,7 +87,7 @@ void syncLeader(World& world){
 void openOcean(const World& world);
 void closePlanetInventory();
 void restoreInventory(const InventoryReturn&,const std::wstring& feedback);
-constexpr uint32_t atlasFloraEditor=id("AtlasFloraEditor");
+constexpr uint32_t plantEditorSetup=id("AtlasFloraEditor");
 void resumeCellEditor(bool cell){
     if(!cell)return;
     if(const auto* world=selectedWorld())openOcean(*world);
@@ -134,7 +134,7 @@ bool submitEditor(){
         viewingColony=false;
     if(visit.inventory)closePlanetInventory();
     visible=false;
-    // The native editor may replace the scene. Drop Atlas cameras and models first.
+    // The native editor may replace the scene. Drop Universe cameras and models first.
     stopSurfaceFlight();
     stopWildlife();
     stopPopulationView();
@@ -160,7 +160,7 @@ void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject>
     const auto* world=selectedWorld();
     ResourceKey source=copySource;
     bool convertEditedCell=false;
-    if(overlay==season_view::AtlasOverlay::PlanetInventory && inventoryWorld)
+    if(overlay==season_view::UniverseOverlay::PlanetInventory && inventoryWorld)
         visit.inventory=InventoryReturn{*inventoryWorld,inventoryTab,inventoryPage};
     const auto reject=[&](const wchar_t* reason){
         notice=reason;
@@ -178,7 +178,7 @@ void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject>
             reject(L"Состав жизни можно менять с орбиты.");
             return;
         }
-        if(plant && !ResourceManager.FindRecord({atlasFloraEditor,TypeIDs::prop,GroupIDs::EditorSetup})){
+        if(plant && !ResourceManager.FindRecord({plantEditorSetup,TypeIDs::prop,GroupIDs::EditorSetup})){
             reject(L"Редактор растений недоступен в этой установке.");
             return;
         }
@@ -204,7 +204,7 @@ void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject>
             if(slot<world->floraRoster.size())original=&world->floraRoster[slot];
         }else if(slot<record->mPlantSpecies.size())original=&record->mPlantSpecies[slot];
         if(!original || !samePlant(*original,source) || !plantAsset(source).instanceID ||
-           !ResourceManager.FindRecord({atlasFloraEditor,TypeIDs::prop,GroupIDs::EditorSetup})){
+           !ResourceManager.FindRecord({plantEditorSetup,TypeIDs::prop,GroupIDs::EditorSetup})){
             reject(L"Игра не нашла этот вид или штатный редактор растений.");
             return;
         }
@@ -258,7 +258,7 @@ void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject>
     }
     EditorRequestPtr request=new Editors::EditorRequest();
     const bool plant=editsPlant(visit);
-    request->mEditorName=plant?atlasFloraEditor:visit.cell?id("CellEditorLevel4"):id("CreatureEditorExtraLarge");
+    request->mEditorName=plant?plantEditorSetup:visit.cell?id("CellEditorLevel4"):id("CreatureEditorExtraLarge");
     if(convertEditedCell)request->mEditorName=id("CellToCreatureEditorInGame");
     request->mModelKey=source;
     request->mShowSaveButton=true;
@@ -275,7 +275,7 @@ void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject>
     editor=std::move(visit);
     if(!waitingForNativeGameplay())submitEditor();
     else{
-        // Atlas input can become available while the native loading screen still owns the frame.
+        // Universe input can become available while the native loading screen still owns the frame.
         editor->deadline=GetTickCount64()+30000;
         visible=false;
         releasePresentation();
@@ -290,27 +290,27 @@ void applyPlantEdit(const PlantEdit& plant,std::optional<uint32_t> target,const 
         trace("atlas-flora-edit-stale");
         return;
     }
-    const auto previous=atlas.find(*target);
-    auto plants=planetFlora(*record,previous==atlas.end()?nullptr:&previous->second);
+    const auto previous=worldsByPlanetId.find(*target);
+    auto plants=planetFlora(*record,previous==worldsByPlanetId.end()?nullptr:&previous->second);
     if(plant.slot>=plants.size() || plants.size()>nativeSpeciesCapacity || !samePlant(plant.source,plants[plant.slot])){
         notice=L"Копия сохранена в Споропедии. Состав растений изменился, пока редактор был открыт.";
         trace("atlas-flora-edit-stale");
         return;
     }
-    World proposed=previous==atlas.end()?snapshot(*record):previous->second;
+    World proposed=previous==worldsByPlanetId.end()?snapshot(*record):previous->second;
     plants[plant.slot]=key;
     proposed.floraRoster=std::move(plants);
     addJournal(proposed,L"Заменено растение «"+assetName(key,L"Без названия")+L"».");
-    if(previous==atlas.end())atlas.emplace(*target,std::move(proposed));
+    if(previous==worldsByPlanetId.end())worldsByPlanetId.emplace(*target,std::move(proposed));
     else std::swap(previous->second,proposed);
     if(!save()){
-        if(previous==atlas.end())atlas.erase(*target);
+        if(previous==worldsByPlanetId.end())worldsByPlanetId.erase(*target);
         else std::swap(previous->second,proposed);
-        notice=L"Копия сохранена в Споропедии. Атлас не удалось сохранить.";
+        notice=L"Копия сохранена в Споропедии. Не удалось сохранить Вселенную.";
         trace("atlas-flora-edit-save-rejected");
         return;
     }
-    applyLivingFlora(*record,atlas.at(*target));
+    applyLivingFlora(*record,worldsByPlanetId.at(*target));
     if(surface)galaxy_wildlife_view::replacePlant(plant.source,key);
     notice=surface?L"Растение заменено. Модель обновится после загрузки.":
         L"Растение заменено. Модель появится при следующей посадке.";
@@ -468,8 +468,8 @@ bool applyCompositionEdit(const CompositionEdit& edit,std::optional<uint32_t> ta
     for(const auto& planet:star->mpSolarSystem->mPlanets){
         auto* record=planet?planet->mpPlanetRecord.get():nullptr;
         if(!record || record->mKey.internalValue!=*target || !rocky(*record))continue;
-        const auto previous=atlas.find(*target);
-        World proposed=previous==atlas.end()?snapshot(*record):previous->second;
+        const auto previous=worldsByPlanetId.find(*target);
+        World proposed=previous==worldsByPlanetId.end()?snapshot(*record):previous->second;
         if(proposed.destroyed)break;
         if(!proposed.foodWeb && !edit.replace)
             proposed.foodWeb=food::initial(occupiedSlots(record->mPlantSpecies),occupiedSlots(record->mAnimalSpecies));
@@ -483,15 +483,15 @@ bool applyCompositionEdit(const CompositionEdit& edit,std::optional<uint32_t> ta
         const auto description=(edit.replace?L"Заменён вид «":L"Добавлен вид «")+assetName(key)+L"» · "+
             profileName(edit.profile)+L".";
         publishEvent(proposed,description);
-        if(previous==atlas.end())atlas.emplace(*target,std::move(proposed));
+        if(previous==worldsByPlanetId.end())worldsByPlanetId.emplace(*target,std::move(proposed));
         else std::swap(previous->second,proposed);
         if(!save()){
-            if(previous==atlas.end())atlas.erase(*target);
+            if(previous==worldsByPlanetId.end())worldsByPlanetId.erase(*target);
             else std::swap(previous->second,proposed);
-            notice=L"Изменение состава отменено. Атлас не удалось сохранить.";
+            notice=L"Изменение состава отменено. Не удалось сохранить Вселенную.";
             return false;
         }
-        const auto& world=atlas.at(*target);
+        const auto& world=worldsByPlanetId.at(*target);
         if(plant)applyLivingFlora(*record,world);
         else if(edit.replace){
             if(!world.wildlifeHabitat)applyFaunaRoster(*record,world);
@@ -539,7 +539,7 @@ void applyEditorResult(const EditorVisit& visit,const ResourceKey& key){
         return;
     }
     if(target && branch){
-        if(const auto entry=atlas.find(*target);entry!=atlas.end()){
+        if(const auto entry=worldsByPlanetId.find(*target);entry!=worldsByPlanetId.end()){
             auto& world=entry->second;
             auto previous=world;
             uint32_t color=0;

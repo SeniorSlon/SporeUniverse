@@ -3,7 +3,7 @@
 #include "campaign_types.h"
 
 namespace native_galaxy::detail {
-using season_view::AtlasAction;
+using season_view::UniverseAction;
 using Simulator::SpaceContext;
 using Simulator::cPlanetRecord;
 using Simulator::cStar;
@@ -57,7 +57,7 @@ struct EditorVisit {
 struct WorldChoice { uint32_t id; cPlanetRecord* record; };
 
 extern std::filesystem::path folder,saveFile;
-extern std::map<uint32_t,World> atlas;
+extern std::map<uint32_t,World> worldsByPlanetId;
 extern std::map<Graphics::Model*,ModelPtr> hiddenSettlementModels;
 extern std::optional<uint32_t> diplomacyCursor;
 extern std::set<uint32_t> surveyedSystems;
@@ -76,7 +76,7 @@ extern size_t universeSelection;
 extern std::optional<unsigned> pickedGalaxy,clickedGalaxy,pickedStar,clickedStar;
 extern galaxy_universe::Camera universeCamera,starCamera;
 extern std::vector<galaxy_universe::Star> starChart;
-extern std::filesystem::path atlasFolder;
+extern std::filesystem::path campaignFolder;
 extern bool universeOpen;
 extern bool terraforming;
 extern std::optional<uint32_t> campaign,selected;
@@ -135,12 +135,12 @@ extern std::optional<uint32_t> attachedSystem;
 extern std::optional<uint32_t> appliedPlanetDesign;
 extern ResourceKey species;
 extern ecology::Traits traits;
-extern season_view::AtlasView view;
+extern season_view::UniverseView view;
 extern SpaceContext previousContext;
 extern std::wstring notice,lastNotice,regionalNotice;
 extern ULONGLONG noticeExpires;
 extern bool visible,open,playing,saveBlocked,separate,leaving;
-extern season_view::AtlasOverlay overlay;
+extern season_view::UniverseOverlay overlay;
 extern ULONGLONG historyDeadline;
 extern bool historyReady,historyClosePressed;
 extern bool openingUniverse;
@@ -231,7 +231,7 @@ extern FocusKind focusKind;
 extern std::optional<uint32_t> pickedPlanet,clickedPlanet;
 extern std::vector<WorldChoice> worlds;
 extern float elapsed;
-extern AtlasAction pointerHeld,pointerAction;
+extern UniverseAction pointerHeld,pointerAction;
 extern std::optional<galaxy_surface::Subject> pickedSubject,clickedSubject;
 extern std::optional<NativeSubject> pickedNative,clickedNative;
 extern std::optional<uint32_t> observedPlanet;
