@@ -6,7 +6,21 @@ static void observeCore(const std::filesystem::path& dir,uint32_t mode){
     const auto now=GetTickCount64();
     if(dir.empty() || now<next)return;
     next=now+100;
-    if(mode!=kGameSpace){previous.clear();return;}
+    if(mode!=kGameSpace){
+        previous.clear();
+        if(mode==kGGEMode && std::filesystem::exists(dir/"wheel-e2e.flag")){
+            static std::string previousWheel;
+            std::ostringstream wheel;
+            native_menu::writeWheelState(wheel);
+            const auto state=wheel.str();
+            if(state!=previousWheel){
+                std::ofstream(dir/"wheel-state.log",std::ios::app)
+                    <<(state.empty()?"other":state)<<'\n';
+                previousWheel=state;
+            }
+        }
+        return;
+    }
     native_galaxy::observeLineage(dir);
     auto* home=Simulator::GetPlayerHomePlanet();
     auto* star=Simulator::GetActiveStarRecord();

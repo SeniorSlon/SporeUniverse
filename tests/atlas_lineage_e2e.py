@@ -539,7 +539,7 @@ def main():
         stack.enter_context(profile_lock())
         for path, source in ((PROFILE, fixture / "Spore"), (ATLAS, atlas_source),
                              (KIT / "mLibs/LivingPlanet.dll", ROOT / "build/LivingPlanet-core-e2e.dll")):
-            stack.enter_context(substitute(path, source, output / path.name))
+            stack.enter_context(substitute(path, source, output / path.name, launch_stopped=run.launch_stopped))
         (ATLAS / "e2e.flag").touch()
         try:
             if args.surface_fixture:
