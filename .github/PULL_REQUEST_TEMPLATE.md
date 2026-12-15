@@ -9,6 +9,9 @@
 
 <!-- Для игрового C++ приложите вывод build.cmd candidate: SHA коммита и SHA-256 DLL. For game C++ attach the candidate build result for the latest PR revision. -->
 
+<!-- При добавлении или правке CHANGELOG оставьте пункт ниже и отметьте после проверки. For changelog edits, keep and check the item below. -->
+- [ ] Каждая изменённая запись стоит в группе своей аудитории и кратко объясняет результат без чтения диффа. / Each edited entry is in its audience’s section and briefly explains the outcome without requiring the diff.
+
 ## Что осталось проверить / Remaining checks
 
 <!-- Если нужна проверка сопровождающего, назовите конкретный сценарий. Otherwise delete this section. -->
