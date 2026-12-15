@@ -77,29 +77,22 @@ struct GenerationChanges {
     unsigned waterDeaths=0;
 };
 enum class SettlementProgress { Ready, Blocked };
-inline bool advance(Lineage& line,galaxy_ecology::Population& population,galaxy_ecology::Climate climate,unsigned flora,float water,
-                    SettlementProgress settlement=SettlementProgress::Ready,GenerationChanges* report=nullptr){
-    if(report)*report={};
-    if(!population.count)return false;
-    ++line.turns;
+inline galaxy_ecology::Climate populationClimate(Stage stage,galaxy_ecology::Climate climate){
+    if(stage==Stage::Cell)climate.atmosphere=std::max(climate.atmosphere,.56f);
+    return climate;
+}
+inline bool advanceProgress(Lineage& line,const galaxy_ecology::Population& population,
+                            galaxy_ecology::Climate climate,unsigned flora,float water,
+                            SettlementProgress settlement=SettlementProgress::Ready){
+    if(!population.count){line.progress=0;return false;}
     const unsigned stage=unsigned(line.stage);
     const unsigned bonus=std::min(4u,line.exchanges);
-    auto conditions=climate;
-    if(line.stage==Stage::Cell)conditions.atmosphere=std::max(climate.atmosphere,.56f);
-    const auto change=galaxy_ecology::advance(population,conditions,flora+bonus);
-    if(report)report->population=change;
-    if(line.stage==Stage::Cell && water<.18f){
-        const auto lost=std::min(6u,population.count);
-        population.count-=lost;
-        if(report)report->waterDeaths=lost;
-    }
-    if(!population.count){line.progress=0;return false;}
+    const float suitability=galaxy_ecology::habitat(populationClimate(line.stage,climate),population.traits,flora+bonus);
     if(line.stage==Stage::Space){
-        if(population.count>=80 && galaxy_ecology::habitat(conditions,population.traits,flora+bonus)>=settlementHabitat)
+        if(population.count>=80 && suitability>=settlementHabitat)
             line.progress=std::min(expeditionReadiness,line.progress+4u+bonus);
         return false;
     }
-    const float suitability=galaxy_ecology::habitat(conditions,population.traits,flora+bonus);
     const bool viable=population.count>=stagePopulation[stage] && suitability>=viableHabitat;
     const bool logisticsBlocked=(line.stage==Stage::Tribe || line.stage==Stage::Civilization) &&
         settlement==SettlementProgress::Blocked;
@@ -113,6 +106,21 @@ inline bool advance(Lineage& line,galaxy_ecology::Population& population,galaxy_
     line.stage=Stage(stage+1u);
     line.progress=0;
     return true;
+}
+inline bool advance(Lineage& line,galaxy_ecology::Population& population,galaxy_ecology::Climate climate,unsigned flora,float water,
+                    SettlementProgress settlement=SettlementProgress::Ready,GenerationChanges* report=nullptr){
+    if(report)*report={};
+    if(!population.count)return false;
+    ++line.turns;
+    const unsigned bonus=std::min(4u,line.exchanges);
+    const auto change=galaxy_ecology::advance(population,populationClimate(line.stage,climate),flora+bonus);
+    if(report)report->population=change;
+    if(line.stage==Stage::Cell && water<.18f){
+        const auto lost=std::min(6u,population.count);
+        population.count-=lost;
+        if(report)report->waterDeaths=lost;
+    }
+    return advanceProgress(line,population,climate,flora,water,settlement);
 }
 inline bool contact(const Lineage& first,const Lineage& second,unsigned population,unsigned neighbor,
                     uint32_t firstStar,uint32_t secondStar){

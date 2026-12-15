@@ -56,6 +56,7 @@ If you're back in orbit, click **К поверхности** (Go to surface). On
 
 - **Мало воды (Low water).** From orbit, open **Терраформирование** (Terraforming) and raise **Вода** (Water). You need at least 18% to seed cells and 25% for them to reach land.
 - **Мало воздуха (Low atmosphere).** Click **На орбиту** (Return to orbit) → **Терраформирование** (Terraforming). Raise **Атмосфера** (Atmosphere) to at least 32% and resume time.
+- **Мало особей (Too few cells).** A cell lineage needs at least 30 individuals to gain progress toward land.
 - **No herd yet.** Give the terrain time to load. You can stay where you landed.
 - **Flooded coast.** Pause time and lower **Вода** (Water) one step at a time in Terraforming until there's dry ground above the shoreline for a nest. Water estimates ocean coverage across the whole planet, so the two hemispheres may look different. **Суша** (Land) counts the entire land population of this lineage.
 
@@ -69,7 +70,11 @@ On the **Вселенная** (Universe) map, click **Сохранить** (Save
 
 ![The Save button is at the bottom right of the Universe map panel](assets/readme/universe.png)
 
+If the game says there is no room for a galaxy at the edge of the map, move the map toward the center and try again. You can still save your campaign.
+
 If you see **Не удалось прочитать сохранение** (Could not read save), the mod has disabled saving to protect your file. Close the game and restore your backup. If you have no backup, keep the original file and [let me know](https://github.com/SeniorSlon/SporeUniverse/issues/new?template=bug.yml).
+
+If saving fails while creating a galaxy, restore write access and click **Создать галактику** (Create galaxy) again.
 
 When you revisit a system, the planets you created stay in their original orbits. Destroyed worlds remain inaccessible.
 

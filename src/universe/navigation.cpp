@@ -33,13 +33,13 @@ void prepareGalaxyRoots(){
     std::sort(galaxyRoots.begin(),galaxyRoots.end(),[&](const auto& a,const auto& b){return rank(a)<rank(b);});
     galaxyRootsReady=!galaxyRoots.empty();
 }
-bool generateGalaxy(Sector sector){
-    if(galaxies.size()>=galaxySaveCapacity || galaxyRoots.empty())return false;
+cStarRecordPtr generateGalaxy(Sector sector){
+    if(galaxies.size()>=galaxySaveCapacity || galaxyRoots.empty())return {};
     const auto star=galaxyRoots.back();
     galaxyRoots.pop_back();
     const auto place=galaxy_stage::galaxyPlace(*campaign,sector,sectorCounts[sector]++);
     galaxies.push_back({star->mKey.internalValue,wide(star->mName),sector,place});
-    return true;
+    return star;
 }
 void streamGalaxies(){
     if(saveBlocked || !campaign)return;
@@ -52,6 +52,7 @@ void streamGalaxies(){
     for(int y=first.y;y<=last.y;++y)
         for(int x=first.x;x<=last.x;++x){
             const Sector sector{x,y};
+            if(!galaxy_stage::validCampaignSector(sector))continue;
             const auto count=galaxy_stage::sectorGalaxyCount(*campaign,sector);
             while(sectorCounts[sector]<count && generateGalaxy(sector)){}
         }
@@ -59,13 +60,28 @@ void streamGalaxies(){
 }
 void createGalaxy(){
     auto sector=galaxy_stage::sectorAt(universeCamera.x,universeCamera.y);
-    while(sectorCounts[sector]>=8)++sector.x;
-    if(!generateGalaxy(sector)){notice=L"Свободная область не найдена.";return;}
+    while(galaxy_stage::validCampaignSector(sector)){
+        const auto count=sectorCounts.find(sector);
+        if(count==sectorCounts.end() || count->second<8)break;
+        ++sector.x;
+    }
+    if(!galaxy_stage::validCampaignSector(sector)){
+        notice=L"У края карты нет места. Сдвинь карту и попробуй ещё раз.";
+        return;
+    }
+    const auto star=generateGalaxy(sector);
+    if(!star){notice=L"Свободная область не найдена.";return;}
+    if(!save()){
+        galaxies.pop_back();
+        if(--sectorCounts.at(sector)==0)sectorCounts.erase(sector);
+        galaxyRoots.push_back(star);
+        notice=L"Не удалось сохранить галактику. Попробуй создать её ещё раз.";
+        return;
+    }
     universeSelection=galaxies.size()-1;
     universeCamera.x=galaxies.back().place.x;
     universeCamera.y=galaxies.back().place.y;
     notice=L"Новая галактика готова. Открой её первую систему.";
-    save();
     trace("atlas-galaxy-created");
 }
 void collectStars(cStarRecord* current){

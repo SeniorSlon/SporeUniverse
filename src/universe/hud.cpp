@@ -430,9 +430,9 @@ void refresh(SpaceContext context){
                 branch.progress*100u/evolution::emergenceProgress))+L"%";
             if(world->water<evolution::emergenceWater)view.milestone+=L" · Мало воды";
             else if(world->climate.atmosphere<evolution::emergenceAtmosphere)view.milestone+=L" · Мало воздуха";
-            else if(land>=selection::habitatCapacity)view.milestone+=L" · Конкуренция";
-            else if(branch.progress==0 && branch.count<evolution::emergencePopulation)
+            else if(branch.count<evolution::emergencePopulation)
                 view.milestone+=L" · Мало особей";
+            else if(land>=selection::introductionCapacity)view.milestone+=L" · Конкуренция";
         }
     }
     if(!saveBlocked && observedPlanet && observedPlanet==selected && !terraforming && !liftDeadline){
@@ -451,10 +451,8 @@ void refresh(SpaceContext context){
     if(now>=noticeExpires){notice.clear();lastNotice.clear();}
     if(saveBlocked)view.outcome=L"Не удалось прочитать сохранение. Запись отключена.";
     else if(!notice.empty()){
-        if(viewingColony){
-            if(notice==L"Одна из океанских линий вышла на сушу.")view.milestone=notice;
-            else view.actionStatus=notice;
-        }else if(surface && borrowedSurface && !liftDeadline)view.milestone=notice;
+        if(viewingColony)view.actionStatus=notice;
+        else if(surface && borrowedSurface && !liftDeadline)view.milestone=notice;
         else if(!liftDeadline)view.outcome=notice;
     }
     if(terraforming && record && !surface && notice.empty())

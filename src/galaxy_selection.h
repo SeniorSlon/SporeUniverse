@@ -283,7 +283,8 @@ inline bool develop(Ecosystem& world,galaxy_ecology::Climate climate,unsigned fl
         galaxy_ecology::Population census{branch.count,0,traits(branch),0};
         galaxy_evolution::Lineage history{branch.stage,branch.progress,0,true,0,
             branch.stage>=Stage::Civilization?exchanges:0,0};
-        galaxy_evolution::advance(history,census,climate,flora,water);
+        if(branch.stage==Stage::Cell)galaxy_evolution::advanceProgress(history,census,climate,flora,water);
+        else galaxy_evolution::advance(history,census,climate,flora,water);
         if(branch.stage==Stage::Cell && history.stage!=Stage::Cell){
             if(land>=landingLimit){
                 branch.progress=galaxy_evolution::emergenceProgress-1;

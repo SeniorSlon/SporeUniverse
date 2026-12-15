@@ -237,7 +237,7 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
             std::string name;
             if(!(in>>galaxy.root>>std::quoted(name)) || name.size()>240 || !loadedRoots.insert(galaxy.root).second)return false;
             if(spatial && (!(in>>galaxy.sector.x>>galaxy.sector.y) ||
-               galaxy.sector.x<-10001 || galaxy.sector.x>10001 || galaxy.sector.y<-10001 || galaxy.sector.y>10001))return false;
+               !galaxy_stage::validCampaignSector(galaxy.sector)))return false;
             galaxy.name=fromUtf8(name);
             if(galaxy.name.empty())return false;
             loadedGalaxies.push_back(std::move(galaxy));
@@ -258,6 +258,12 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
 
 void writeCampaign(std::ostream& out,const std::map<uint32_t,World>& worldsByPlanetId,
                    const std::set<std::pair<uint32_t,uint32_t>>& contacts,const std::vector<Galaxy>& galaxies){
+    if(std::any_of(galaxies.begin(),galaxies.end(),[](const Galaxy& galaxy){
+        return !galaxy_stage::validCampaignSector(galaxy.sector);
+    })){
+        out.setstate(std::ios::failbit);
+        return;
+    }
     out<<galaxy_stage::campaignMagic<<unsigned(galaxy_stage::currentCampaignSchema)<<' '<<worldsByPlanetId.size()<<'\n'<<std::setprecision(9);
     for(const auto& [id,world]:worldsByPlanetId){
         const auto& p=world.population;
