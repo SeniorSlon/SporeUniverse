@@ -35,17 +35,17 @@ bool editableObservedBranch(){
     return branch.count && (viewingColony?branch.stage==evolution::Stage::Cell:
         borrowedSurface && populationView && branch.stage!=evolution::Stage::Cell);
 }
-void perform(AtlasAction action){
-    if(action==AtlasAction::None || action==AtlasAction::Panel)return;
-    if(overlay==season_view::AtlasOverlay::PlanetEditor && planetDraft){
+void perform(UniverseAction action){
+    if(action==UniverseAction::None || action==UniverseAction::Panel)return;
+    if(overlay==season_view::UniverseOverlay::PlanetEditor && planetDraft){
         editPlanetDraft(action);
         return;
     }
-    if(overlay==season_view::AtlasOverlay::ConfirmBuster){
+    if(overlay==season_view::UniverseOverlay::ConfirmBuster){
         const auto target=busterConfirmation;
-        overlay=season_view::AtlasOverlay::None;
+        overlay=season_view::UniverseOverlay::None;
         busterConfirmation.reset();
-        if(action!=AtlasAction::ConfirmBuster)return;
+        if(action!=UniverseAction::ConfirmBuster)return;
         const auto* record=selectedRecord();
         if(surfaceToolPending() || saveBlocked || liftDeadline || !target || selected!=target ||
            !record || !rocky(*record)){
@@ -59,45 +59,45 @@ void perform(AtlasAction action){
         }else destroyOrbitalPlanet(*target);
         return;
     }
-    if(overlay==season_view::AtlasOverlay::Summary){
-        if(action==AtlasAction::Toggle)overlay=season_view::AtlasOverlay::None;
+    if(overlay==season_view::UniverseOverlay::Summary){
+        if(action==UniverseAction::Toggle)overlay=season_view::UniverseOverlay::None;
         return;
     }
-    if(overlay==season_view::AtlasOverlay::PlanetInventory){
+    if(overlay==season_view::UniverseOverlay::PlanetInventory){
         handleInventoryAction(action);
         return;
     }
     if(surfaceToolPending())return;
-    if(action==AtlasAction::PlanetInventory && view.enabled[size_t(action)]){
+    if(action==UniverseAction::PlanetInventory && view.enabled[size_t(action)]){
         if(auto* record=selectedRecord())openPlanetInventory(*record);
         return;
     }
-    if(action==AtlasAction::Toggle){
-        overlay=overlay==season_view::AtlasOverlay::None?season_view::AtlasOverlay::Menu:season_view::AtlasOverlay::None;
-        trace(overlay==season_view::AtlasOverlay::Menu?"atlas-menu-open":"atlas-menu-closed");
+    if(action==UniverseAction::Toggle){
+        overlay=overlay==season_view::UniverseOverlay::None?season_view::UniverseOverlay::Menu:season_view::UniverseOverlay::None;
+        trace(overlay==season_view::UniverseOverlay::Menu?"atlas-menu-open":"atlas-menu-closed");
         return;
     }
-    if(action==AtlasAction::History){
+    if(action==UniverseAction::History){
         if(native_menu::openHistory()){
             historyDeadline=GetTickCount64()+1800;
             trace("atlas-history-requested");
         }else{
-            overlay=season_view::AtlasOverlay::None;
+            overlay=season_view::UniverseOverlay::None;
             notice=L"Штатная история пока недоступна.";
             trace("atlas-history-unavailable");
         }
         return;
     }
-    if(action==AtlasAction::LeaveStage){
+    if(action==UniverseAction::LeaveStage){
         if(!saveBlocked && !save()){
             notice=L"Вселенную не удалось сохранить. Попробуйте выйти снова.";
-            overlay=season_view::AtlasOverlay::None;
+            overlay=season_view::UniverseOverlay::None;
             trace("atlas-stage-exit-save-failed");
             return;
         }
         if(Simulator::GetCurrentContext()==SpaceContext::Planet && !saveBlocked){
             leaveAfterLift=true;
-            overlay=season_view::AtlasOverlay::None;
+            overlay=season_view::UniverseOverlay::None;
             navigate(false);
             trace("atlas-stage-exit-lifting");
         }else startStageExit();
@@ -105,10 +105,10 @@ void perform(AtlasAction action){
     }
     if(!open || !view.enabled[size_t(action)])return;
     switch(action){
-    case AtlasAction::Summary:overlay=season_view::AtlasOverlay::Summary;return;
-    case AtlasAction::Previous:case AtlasAction::Next:{
+    case UniverseAction::Summary:overlay=season_view::UniverseOverlay::Summary;return;
+    case UniverseAction::Previous:case UniverseAction::Next:{
         if(universeOpen && !galaxies.empty()){
-            const size_t step=action==AtlasAction::Next?1:galaxies.size()-1;
+            const size_t step=action==UniverseAction::Next?1:galaxies.size()-1;
             universeSelection=(universeSelection+step)%galaxies.size();
             universeCamera.x=galaxies[universeSelection].place.x;
             universeCamera.y=galaxies[universeSelection].place.y;
@@ -116,7 +116,7 @@ void perform(AtlasAction action){
             return;
         }
         if(previousContext==SpaceContext::Galaxy && !nearbyStars.empty()){
-            const size_t step=action==AtlasAction::Next?1:nearbyStars.size()-1;
+            const size_t step=action==UniverseAction::Next?1:nearbyStars.size()-1;
             starIndex=(starIndex+step)%nearbyStars.size();
             if(starIndex<starChart.size()){
                 starCamera.x=starChart[starIndex].x;
@@ -125,7 +125,7 @@ void perform(AtlasAction action){
             return;
         }
         for(size_t index=0;index<worlds.size();++index)if(selected==worlds[index].id){
-            const size_t step=action==AtlasAction::Next?1:worlds.size()-1;
+            const size_t step=action==UniverseAction::Next?1:worlds.size()-1;
             selected=worlds[(index+step)%worlds.size()].id;
             break;
         }
@@ -133,31 +133,31 @@ void perform(AtlasAction action){
         trace("atlas-world-selected");
         return;
     }
-    case AtlasAction::NewGalaxy:createGalaxy();return;
-    case AtlasAction::NewPlanet:openPlanetDraft();return;
-    case AtlasAction::SaveAtlas:
+    case UniverseAction::NewGalaxy:createGalaxy();return;
+    case UniverseAction::NewPlanet:openPlanetDraft();return;
+    case UniverseAction::SaveCampaign:
         if(save()){notice=L"Вселенная сохранена.";trace("atlas-manual-save");}
         else notice=L"Не удалось сохранить Вселенную.";
         return;
-    case AtlasAction::EditSpecies:
+    case UniverseAction::EditSpecies:
         if(const auto* record=selectedRecord()){
             restoreInventory({record->mKey.internalValue,InventoryTab::Library,0},{});
             trace("atlas-seed-library-open");
         }
         return;
-    case AtlasAction::EditObserved:
+    case UniverseAction::EditObserved:
         if(observedPlanet==selected){
             if(editableObservedBranch())openEditor(observedBranch);
             else if(observedResident)openEditor({},observedResident);
         }
         return;
-    case AtlasAction::Terraform:terraforming=!terraforming;notice.clear();return;
-    case AtlasAction::FreeCamera:
+    case UniverseAction::Terraform:terraforming=!terraforming;notice.clear();return;
+    case UniverseAction::FreeCamera:
         if(surfaceFlight){stopSurfaceFlight();notice.clear();trace("atlas-free-camera-stopped");}
         else if(beginSurfaceFlight()){notice.clear();trace("atlas-free-camera-started");}
         else notice=L"Поверхность ещё готовится.";
         return;
-    case AtlasAction::StaffOfLife:
+    case UniverseAction::StaffOfLife:
         if(!borrowedSurface){
             navigate(true,true);
             if(landingTarget && landingTarget==selected){
@@ -166,11 +166,11 @@ void perform(AtlasAction action){
             }
         }else startStaffOnSurface();
         return;
-    case AtlasAction::PlanetBuster:
+    case UniverseAction::PlanetBuster:
         busterConfirmation=selected;
-        overlay=season_view::AtlasOverlay::ConfirmBuster;
+        overlay=season_view::UniverseOverlay::ConfirmBuster;
         return;
-    case AtlasAction::Observe:
+    case UniverseAction::Observe:
         if(viewingColony){
             galaxy_surface::exit();
             viewingColony=false;
@@ -178,11 +178,11 @@ void perform(AtlasAction action){
         if(Simulator::GetCurrentContext()==SpaceContext::SolarSystem)attemptedSettlementRefresh.reset();
         navigate(true);
         return;
-    case AtlasAction::ObserveOcean:
+    case UniverseAction::ObserveOcean:
         if(const auto* world=selectedWorld();world && !viewingColony &&
            Simulator::GetCurrentContext()==SpaceContext::SolarSystem)openOcean(*world);
         return;
-    case AtlasAction::Settlement:
+    case UniverseAction::Settlement:
         if(startWildlife(true)){
             notice.clear();
             trace(focusKind==FocusKind::Tribe?"atlas-tribe-focused":"atlas-city-focused");
@@ -191,27 +191,27 @@ void perform(AtlasAction action){
             trace("atlas-settlement-unavailable");
         }
         return;
-    case AtlasAction::Scale:
+    case UniverseAction::Scale:
         if(borrowedSurface)attemptedSettlementRefresh.reset();
         navigate(false);
         return;
-    case AtlasAction::Play:playing=!playing;notice.clear();return;
+    case UniverseAction::Play:playing=!playing;notice.clear();return;
     default:break;
     }
     auto* world=editWorld();
     if(!world)return;
     std::optional<World> beforeIntroduction;
-    const bool climateEdited=action>=AtlasAction::Cool && action<=AtlasAction::AddWater;
+    const bool climateEdited=action>=UniverseAction::Cool && action<=UniverseAction::AddWater;
     if(climateEdited){
         float* score=nullptr;
         switch(action){
-        case AtlasAction::Cool:case AtlasAction::Warm:score=&world->climate.temperature;break;
-        case AtlasAction::ThinAir:case AtlasAction::ThickenAir:score=&world->climate.atmosphere;break;
-        case AtlasAction::Drain:case AtlasAction::AddWater:score=&world->water;break;
+        case UniverseAction::Cool:case UniverseAction::Warm:score=&world->climate.temperature;break;
+        case UniverseAction::ThinAir:case UniverseAction::ThickenAir:score=&world->climate.atmosphere;break;
+        case UniverseAction::Drain:case UniverseAction::AddWater:score=&world->water;break;
         default:return;
         }
         beforeIntroduction=*world;
-        const bool raise=action==AtlasAction::Warm || action==AtlasAction::ThickenAir || action==AtlasAction::AddWater;
+        const bool raise=action==UniverseAction::Warm || action==UniverseAction::ThickenAir || action==UniverseAction::AddWater;
         *score=galaxy_stage::terraformStep(*score,raise);
         if(world->water<=0.f ||
            galaxy_planet_native::terrascore(world->climate.atmosphere,world->climate.temperature)<staffTScore)
@@ -221,7 +221,7 @@ void perform(AtlasAction action){
             std::to_wstring(int(std::lround(world->climate.atmosphere*100)))+L"% · вода "+
             std::to_wstring(int(std::lround(world->water*100)))+L"%.");
         notice=L"Среда изменена. Следующие поколения отреагируют на новые условия.";
-    }else if(action==AtlasAction::SowCell){
+    }else if(action==UniverseAction::SowCell){
         if(!canIntroduce(*world,true))return;
         beforeIntroduction=*world;
         const auto recipe=evolution::seedForClimate(world->climate.temperature);
@@ -243,7 +243,7 @@ void perform(AtlasAction action){
         notice=L"Клетки посеяны в океане.";
         addJournal(*world,L"В океане посеяна новая клеточная линия.");
         trace("atlas-cell-seeded");
-    }else if(action==AtlasAction::Seed){
+    }else if(action==UniverseAction::Seed){
         if(!canIntroduce(*world,false) || !species.instanceID)return;
         beforeIntroduction=*world;
         if(world->population.count){
@@ -278,7 +278,7 @@ void perform(AtlasAction action){
         if(populationView && world->water!=beforeIntroduction->water)stopPopulationView();
         populationUnavailable.reset();
         trace("atlas-terraformed");
-    }else if(action==AtlasAction::SowCell){
+    }else if(action==UniverseAction::SowCell){
         const auto change=std::move(notice);
         openOcean(*world);
         if(viewingColony)notice=change;

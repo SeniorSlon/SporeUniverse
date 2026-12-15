@@ -1508,8 +1508,8 @@ void exit(){
     star=nullptr;
 }
 
-bool atlasMap(){return switchSpaceView(SpaceContext::SolarSystem);}
-bool atlasLift(bool resumingSurface){
+bool universeMap(){return switchSpaceView(SpaceContext::SolarSystem);}
+bool universeLift(bool resumingSurface){
     if(Simulator::GetCurrentContext()!=SpaceContext::Planet)return false;
     if(ModAPI::GetGameType()==ModAPI::GameType::March2017 &&
        Simulator::GetActivePlanet() && Simulator::GetActivePlanetRecord() && Simulator::GetActiveStar()){
@@ -1531,7 +1531,7 @@ bool atlasLift(bool resumingSurface){
     zoomSurfaceOut();
     return false;
 }
-bool atlasLand(Simulator::cPlanet* planet){
+bool universeLand(Simulator::cPlanet* planet){
     if(!planet || !planet->mpPlanetRecord || Simulator::GetCurrentContext()!=SpaceContext::SolarSystem ||
        ModAPI::GetGameType()!=ModAPI::GameType::March2017)return false;
     auto* star=Simulator::GetActiveStar();
@@ -1559,7 +1559,7 @@ bool atlasLand(Simulator::cPlanet* planet){
     reinterpret_cast<void(__thiscall*)(void*)>(relocate(openSurface))(controller);
     return true;
 }
-bool atlasSystem(Simulator::cStarRecord* target){
+bool universeSystem(Simulator::cStarRecord* target){
     if(!target || Simulator::GetCurrentContext()!=SpaceContext::Galaxy ||
        ModAPI::GetGameType()!=ModAPI::GameType::March2017)return false;
     constexpr uintptr_t imageBase=0x400000,selectStar=0x10218a0;
@@ -1586,8 +1586,8 @@ static void returnToGalaxy(bool saveCampaign=false){
     game_window::cancelNativeSetup(); // Deliver Esc to Spore's own pause menu.
 }
 
-void atlasQuit(bool saveCampaign){returnToGalaxy(saveCampaign);}
-bool atlasQuitPending(){return returnStarted!=0;}
+void universeQuit(bool saveCampaign){returnToGalaxy(saveCampaign);}
+bool universeQuitPending(){return returnStarted!=0;}
 
 #ifdef SPORE_CORE_PLAYTEST
 #include "../tests/core_probe.inl"
@@ -1789,7 +1789,7 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
                 if(!universeOrbitSince)universeOrbitSince=now;
             }else universeOrbitSince=0;
             const auto action=handoff.step(now,view,false);
-            if(action==LaunchAction::ZoomOut)atlasLift();
+            if(action==LaunchAction::ZoomOut)universeLift();
             else if(action==LaunchAction::Enter && universeOrbitSince && now-universeOrbitSince>=2300 &&
                     native_galaxy::beginStage()){
                 handoff.cancel();

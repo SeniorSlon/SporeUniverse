@@ -1,28 +1,28 @@
-#include "atlas/camera.h"
-#include "atlas/world.h"
-#include "atlas/wildlife.h"
-#include "atlas/surface_tools.h"
-#include "atlas/editor.h"
-#include "atlas/generation.h"
-#include "atlas/navigation.h"
-#include "atlas/inventory.h"
-#include "atlas/commands.h"
-#include "atlas/hud.h"
-#include "atlas/persistence.h"
+#include "universe/camera.h"
+#include "universe/world.h"
+#include "universe/wildlife.h"
+#include "universe/surface_tools.h"
+#include "universe/editor.h"
+#include "universe/generation.h"
+#include "universe/navigation.h"
+#include "universe/inventory.h"
+#include "universe/commands.h"
+#include "universe/hud.h"
+#include "universe/persistence.h"
 
 namespace native_galaxy {
 using namespace detail;
 
 void init(const std::filesystem::path& directory){
     folder=directory;
-    atlasFolder=directory;
+    campaignFolder=directory;
     if(GetEnvironmentVariableW(L"SPORE_ATLAS_CLEAN_RUN",nullptr,0) &&
        std::filesystem::exists(directory/L"e2e.flag")){
-        atlasFolder=directory/L"atlas-clean-run";
+        campaignFolder=directory/L"atlas-clean-run";
         std::error_code error;
-        std::filesystem::create_directories(atlasFolder,error);
+        std::filesystem::create_directories(campaignFolder,error);
     }
-    galaxy_wildlife_view::setPlantPaintDirectory(atlasFolder/L"plant-paints");
+    galaxy_wildlife_view::setPlantPaintDirectory(campaignFolder/L"plant-paints");
     galaxy_surface::init();
     registerCameras();
 }
@@ -36,7 +36,7 @@ void observeLineage(const std::filesystem::path& directory){
     if(previousContext==SpaceContext::Galaxy && !universeOpen && std::filesystem::exists(destination)){
         uint32_t target=0;
         if(std::ifstream(destination)>>target){
-            if(auto* star=starById(systemID(target));star && atlas.count(target)){
+            if(auto* star=starById(systemID(target));star && worldsByPlanetId.count(target)){
                 collectStars(star);
                 std::filesystem::remove(destination);
             }
@@ -48,8 +48,8 @@ void observeLineage(const std::filesystem::path& directory){
     static std::string lastWatch;
     if(!watched)std::ifstream(directory/"lineage-watch.request")>>watched;
     if(watched){
-        const auto found=atlas.find(watched);
-        if(found!=atlas.end()){
+        const auto found=worldsByPlanetId.find(watched);
+        if(found!=worldsByPlanetId.end()){
             const auto& target=found->second;
             const auto slot=target.playerHerd;
             const auto model=slot?galaxy_surface::landModel(target.ecosystem.branches[*slot]):ResourceKey{};
@@ -111,7 +111,7 @@ void observeLineage(const std::filesystem::path& directory){
         coverage=float(wet)/1024.f;
     }
     row<<selected.value_or(0)<<' '<<view.playing<<' '<<view.microscope<<' '
-       <<view.enabled[size_t(AtlasAction::SowCell)]<<' '<<view.terraforming<<' '
+       <<view.enabled[size_t(UniverseAction::SowCell)]<<' '<<view.terraforming<<' '
        <<(world?world->population.count:0)<<' '<<(world?int(world->lineage.stage):-1)<<' '
        <<(world?world->climate.temperature:0.f)<<' '<<(world?world->climate.atmosphere:0.f)<<' '
        <<(world?world->water:0.f)<<' '<<(world?availableFlora(*world):0)<<' '
@@ -133,11 +133,11 @@ void observeLineage(const std::filesystem::path& directory){
 #endif
 bool stageActive(){return separate;}
 std::filesystem::path campaignFile(uint32_t home){
-    return atlasFolder/("galaxy-stage-"+std::to_string(home)+".sav");
+    return campaignFolder/("galaxy-stage-"+std::to_string(home)+".sav");
 }
 bool hasCampaign(uint32_t home){
     std::error_code error;
-    return !atlasFolder.empty() && std::filesystem::is_regular_file(campaignFile(home),error);
+    return !campaignFolder.empty() && std::filesystem::is_regular_file(campaignFile(home),error);
 }
 bool beginStage(bool onSurface){
     const auto expected=onSurface?SpaceContext::Planet:SpaceContext::SolarSystem;
@@ -171,7 +171,7 @@ void exit(){
     if(separate)game_window::setStageActive(false);
     visible=open=playing=separate=leaving=false;
     openingUniverse=false;
-    overlay=season_view::AtlasOverlay::None;
+    overlay=season_view::UniverseOverlay::None;
     viewingColony=false;
     borrowedSurface=resumedSurface=false;
     resumePlanet.reset();
@@ -203,7 +203,7 @@ void exit(){
     nearbyStars.clear();starIndex=0;
     editor.reset();campaign.reset();selected.reset();
     species={};traits={};notice.clear();lastNotice.clear();noticeExpires=0;regionalNotice.clear();saveFile.clear();
-    atlas.clear();diplomacyCursor.reset();surveyedSystems.clear();contacts.clear();worlds.clear();view={};
+    worldsByPlanetId.clear();diplomacyCursor.reset();surveyedSystems.clear();contacts.clear();worlds.clear();view={};
     surveys.clear();queuedSystems.clear();systemPositions.clear();
     galaxies.clear();activeGalaxy=0;universeOpen=terraforming=false;universeSelection=0;
     universeCamera=galaxy_universe::Camera{galaxy_stage::universeTravel};starCamera={};starChart.clear();
@@ -215,7 +215,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     if(mode!=kGameSpace)checkedHome.reset();
     if(otherStage){visible=false;return;}
     if(!separate){
-        if(mode!=kGameSpace || atlasFolder.empty())return;
+        if(mode!=kGameSpace || campaignFolder.empty())return;
         const auto* home=Simulator::GetPlayerHomePlanet();
         const auto context=Simulator::GetCurrentContext();
         if(!home || context==SpaceContext::None || checkedHome==home->mKey.internalValue)return;
@@ -231,9 +231,9 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     }
     if(leaving){
         if(mode!=kGameSpace){exit();return;}
-        if(native_solar::atlasQuitPending())return;
+        if(native_solar::universeQuitPending())return;
         leaving=false;
-        overlay=season_view::AtlasOverlay::None;
+        overlay=season_view::UniverseOverlay::None;
         notice=L"Выход прервался. Вселенная сохранена.";
         trace("atlas-stage-exit-interrupted");
     }
@@ -245,18 +245,18 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         constexpr int layer=int(Graphics::LayerIndices::UI);
         if(hudLease && !Renderer.Layer(layer))Renderer.RegisterLayer(hudLease.get(),layer,hudFlags);
         if(native_menu::acknowledgeStockSave()){
-            pointerAction=AtlasAction::None;
+            pointerAction=UniverseAction::None;
             historyClosePressed=false;
             trace("atlas-history-save-acknowledged");
             return;
         }
         if(historyUsesNativeInput()){
-            pointerAction=AtlasAction::None;
+            pointerAction=UniverseAction::None;
             historyClosePressed=false;
             return;
         }
-        if(pressed[VK_ESCAPE] || (historyReady && pointerAction==AtlasAction::Toggle)){
-            pointerAction=AtlasAction::None;
+        if(pressed[VK_ESCAPE] || (historyReady && pointerAction==UniverseAction::Toggle)){
+            pointerAction=UniverseAction::None;
             closeHistory();
         }else if(native_menu::decorateHistory()){
             if(!historyReady)trace("atlas-native-history-open");
@@ -269,7 +269,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
             if(failed)notice=L"Штатная история не открылась.";
         }else return;
     }
-    // A hidden save confirmation pauses Spore's planets and effects while the Atlas keeps running.
+    // A hidden save confirmation pauses Spore's planets and effects while the simulation keeps running.
     if(auto* time=Simulator::cGameTimeManager::Get();time &&
        time->GetPauseCount(Simulator::TimeManagerPause::ModalDialog)>0){
         static ULONGLONG nextCheck=0;
@@ -289,8 +289,8 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     if(!home || context==SpaceContext::None)return;
     updateSettlementVisibility();
     if(updateLift(context))return;
-    const bool openingAtlas=!campaign;
-    if(openingAtlas){
+    const bool openingCampaign=!campaign;
+    if(openingCampaign){
         campaign=home->mKey.internalValue;
         saveFile=campaignFile(*campaign);
         saveBlocked=!load();
@@ -298,7 +298,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
             auto* star=Simulator::GetActiveStarRecord();
             galaxies.push_back({star?star->mKey.internalValue:*campaign&0x00ffffff,
                 star && !star->mName.empty()?wide(star->mName):L"Первая галактика"});
-            for(auto& [id,world]:atlas)world.galaxy=galaxies.front().root;
+            for(auto& [id,world]:worldsByPlanetId)world.galaxy=galaxies.front().root;
         }
         activeGalaxy=galaxies.front().root;
         for(auto& galaxy:galaxies)
@@ -310,8 +310,8 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
             wchar_t* end=nullptr;
             const auto target=std::wcstoull(resumeValue,&end,10);
             if(target<=UINT32_MAX){
-                const auto world=atlas.find(static_cast<uint32_t>(target));
-                if(world!=atlas.end() && !world->second.destroyed){
+                const auto world=worldsByPlanetId.find(static_cast<uint32_t>(target));
+                if(world!=worldsByPlanetId.end() && !world->second.destroyed){
                     resumePlanet=world->first;
                     activeGalaxy=world->second.galaxy;
                     resumePlanetDeadline=GetTickCount64()+20000;
@@ -355,9 +355,9 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
                     trace("atlas-resume-planet-requested");
                 }
             }else if(context==SpaceContext::Galaxy){
-                if(auto* target=starById(systemID(planet)))native_solar::atlasSystem(target);
+                if(auto* target=starById(systemID(planet)))native_solar::universeSystem(target);
             }else if(context==SpaceContext::SolarSystem){
-                native_solar::atlasMap();
+                native_solar::universeMap();
             }else if(context==SpaceContext::Planet && borrowedSurface && !liftDeadline){
                 navigate(false);
             }
@@ -367,8 +367,8 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     if(context==SpaceContext::Planet && borrowedSurface && GetTickCount64()-surfaceReadySince>=1200){
         auto* record=Simulator::GetActivePlanetRecord();
         if(record && appliedPlanetDesign!=record->mKey.internalValue){
-            const auto world=atlas.find(record->mKey.internalValue);
-            if(world!=atlas.end() && world->second.design &&
+            const auto world=worldsByPlanetId.find(record->mKey.internalValue);
+            if(world!=worldsByPlanetId.end() && world->second.design &&
                galaxy_planet_native::applyTerrain(*record,*world->second.design)){
                 appliedPlanetDesign=record->mKey.internalValue;
                 trace("atlas-created-planet-terrain");
@@ -382,7 +382,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
            record->mKey.internalValue!=*staffAfterLanding){
             staffAfterLanding.reset();
             trace("atlas-staff-landing-cancelled");
-        }else if(sinceLanding>=surfaceSettleMs && overlay==season_view::AtlasOverlay::None){
+        }else if(sinceLanding>=surfaceSettleMs && overlay==season_view::UniverseOverlay::None){
             const auto* world=selectedWorld();
             if(!world || !world->design || appliedPlanetDesign==staffAfterLanding)startStaffOnSurface();
             else if(sinceLanding>=surfaceSettleMs+landingTimeoutMs){
@@ -395,8 +395,8 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     if(planetDraft){
         const bool escapeCancels=pressed[VK_ESCAPE] && !planetDraft->naming;
         updatePlanetDraft(input,pressed[VK_RETURN] || pressed[VK_ESCAPE]);
-        const auto action=escapeCancels?AtlasAction::Toggle:pointerAction;
-        pointerAction=AtlasAction::None;
+        const auto action=escapeCancels?UniverseAction::Toggle:pointerAction;
+        pointerAction=UniverseAction::None;
         perform(action);
         refresh(context);
         return;
@@ -423,7 +423,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
             borrowedSurface=true;
             surfaceReadySince=GetTickCount64();
             navigate(false);
-        }else if(context==SpaceContext::Galaxy || (context==SpaceContext::SolarSystem && native_solar::atlasMap())){
+        }else if(context==SpaceContext::Galaxy || (context==SpaceContext::SolarSystem && native_solar::universeMap())){
             collectStars();
             queueRegionalSurvey();
             universeOpen=true;
@@ -461,7 +461,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
             trace("atlas-star-selected");
         }
         if(input.wheel!=0.f && input.clientWidth>0 && input.clientHeight>0 &&
-           season_view::atlasHit(layout(float(input.clientWidth),height),{input.wheelPosition.x,input.wheelPosition.y},view)==AtlasAction::None){
+           season_view::universeHit(layout(float(input.clientWidth),height),{input.wheelPosition.x,input.wheelPosition.y},view)==UniverseAction::None){
             const auto point=input.wheelPosition;
             const float width=float(input.clientWidth);
             const auto hit=universeOpen?galaxy_universe::pick(camera,point.x,point.y,width,height,galaxies):
@@ -476,14 +476,14 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
             }else if(!universeOpen && input.wheel<0.f && camera.zoom==galaxy_stage::MapCamera::minimumZoom)
                 zoomOutToUniverse=true;
         }
-        if(universeOpen && overlay==season_view::AtlasOverlay::None)streamGalaxies();
+        if(universeOpen && overlay==season_view::UniverseOverlay::None)streamGalaxies();
     }
     clickedGalaxy.reset();clickedStar.reset();
     clickedPlanet.reset();
     if(viewingColony){
         if(const auto* colony=selectedWorld()){
             galaxy_surface::setCellPopulation(colony->ecosystem,colony->oceanFood);
-            const bool running=playing && overlay==season_view::AtlasOverlay::None;
+            const bool running=playing && overlay==season_view::UniverseOverlay::None;
             galaxy_surface::update(running?dt:0.f,input.deltaX,input.deltaY,input.wheel,colony->population.count);
         }
     }
@@ -491,7 +491,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     if(clickedNative){
         const auto subject=clickedNative;
         clickedNative.reset();
-        if(overlay==season_view::AtlasOverlay::None && borrowedSurface && !terraforming && !liftDeadline &&
+        if(overlay==season_view::UniverseOverlay::None && borrowedSurface && !terraforming && !liftDeadline &&
            !surfaceToolPending() && nativeCreature(*subject)){
             observedPlanet=selected;
             observedBranch.reset();
@@ -503,38 +503,38 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     if(clickedSubject){
         const auto subject=clickedSubject;
         clickedSubject.reset();
-        if(overlay==season_view::AtlasOverlay::None && (viewingColony || populationView) && !surfaceToolPending()){
+        if(overlay==season_view::UniverseOverlay::None && (viewingColony || populationView) && !surfaceToolPending()){
             observedPlanet=selected;
             observedResident.reset();
             observedBranch=subject->branch;
             if(selected){
-                const auto it=atlas.find(*selected);
-                if(it!=atlas.end())it->second.oceanEvent.clear();
+                const auto it=worldsByPlanetId.find(*selected);
+                if(it!=worldsByPlanetId.end())it->second.oceanEvent.clear();
             }
             notice=L"Особь выбрана. «Редактировать» откроет её в редакторе.";
             refresh(SpaceContext::Planet);
         }
     }
     auto action=pointerAction;
-    if(context==SpaceContext::Galaxy && (zoomNavigation || pressed[VK_RETURN]))action=AtlasAction::Scale;
-    if(zoomOutToUniverse)action=AtlasAction::Observe;
-    if(overlay!=season_view::AtlasOverlay::None)action=pointerAction;
+    if(context==SpaceContext::Galaxy && (zoomNavigation || pressed[VK_RETURN]))action=UniverseAction::Scale;
+    if(zoomOutToUniverse)action=UniverseAction::Observe;
+    if(overlay!=season_view::UniverseOverlay::None)action=pointerAction;
     if(pressed[VK_ESCAPE] && !handlingHistory){
         using galaxy_stage::EscapeAction;
         const auto escape=galaxy_stage::escapeAction(landingTarget || liftDeadline || surfaceToolPending(),
-            overlay!=season_view::AtlasOverlay::None,universeOpen);
+            overlay!=season_view::UniverseOverlay::None,universeOpen);
         switch(escape){
-        case EscapeAction::OpenMenu:case EscapeAction::CloseMenu:action=AtlasAction::Toggle;break;
+        case EscapeAction::OpenMenu:case EscapeAction::CloseMenu:action=UniverseAction::Toggle;break;
         case EscapeAction::Back:action=previousContext==SpaceContext::Galaxy?
-            AtlasAction::Observe:AtlasAction::Scale;break;
-        case EscapeAction::None:action=AtlasAction::None;break;
+            UniverseAction::Observe:UniverseAction::Scale;break;
+        case EscapeAction::None:action=UniverseAction::None;break;
         }
     }
-    if(landingTarget || leaveAfterLift)action=AtlasAction::None;
-    pointerAction=AtlasAction::None;
+    if(landingTarget || leaveAfterLift)action=UniverseAction::None;
+    pointerAction=UniverseAction::None;
     perform(action);
     if(editor || leaving){visible=false;return;}
-    if(playing && overlay==season_view::AtlasOverlay::None && !surfaceToolPending()){
+    if(playing && overlay==season_view::UniverseOverlay::None && !surfaceToolPending()){
         elapsed+=dt;
         if(evolution::simulationDue(playing,elapsed)){
             elapsed-=evolution::generationSeconds;
@@ -543,8 +543,8 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
             updateSettlementVisibility();
         }
     }
-    const bool settlementRefresh=action==AtlasAction::None && refreshNativeSettlement();
-    if(action!=AtlasAction::None || playing || overviewOpened || settlementRefresh)
+    const bool settlementRefresh=action==UniverseAction::None && refreshNativeSettlement();
+    if(action!=UniverseAction::None || playing || overviewOpened || settlementRefresh)
         refresh(viewingColony?SpaceContext::Planet:Simulator::GetCurrentContext());
 }
 void drawSettlementShipment(IDirect3DDevice9* device,App::cViewer& viewer,const World& world){
@@ -598,9 +598,9 @@ void drawSettlementShipment(IDirect3DDevice9* device,App::cViewer& viewer,const 
 void draw(IDirect3DDevice9* device,App::cViewer* viewer){
     const auto size=game_window::clientSize();
     if(landingTarget){
-        const auto world=atlas.find(*landingTarget);
+        const auto world=worldsByPlanetId.find(*landingTarget);
         season_view::drawSolarHud(device,layout(size.x,size.y),
-            world==atlas.end()?L"Спуск на поверхность":world->second.name.c_str(),
+            world==worldsByPlanetId.end()?L"Спуск на поверхность":world->second.name.c_str(),
             L"Готовим обзор планеты…",L"",false,-1,true,season_view::SolarShot::UniverseTransition);
         return;
     }
@@ -626,7 +626,7 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
                 signal.emplace(unsigned(from-nearbyStars.begin()),unsigned(to-nearbyStars.begin()));
         }
         std::vector<galaxy_universe::Expedition> flights;
-        for(const auto& [id,world]:atlas){
+        for(const auto& [id,world]:worldsByPlanetId){
             if(!world.flight || world.galaxy!=activeGalaxy)continue;
             const auto from=find(id),to=find(world.flight->destination);
             if(from!=nearbyStars.end() && to!=nearbyStars.end())
@@ -639,7 +639,7 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
         const auto& draft=*planetDraft;
         galaxy_planet_preview::draw(device,int(size.x),int(size.y),draft.design,
             draft.yaw,draft.pitch,draft.zoom,draft.cursor,draft.radius,draft.heights?&*draft.heights:nullptr);
-        season_view::drawAtlas(device,layout(size.x,size.y),view);
+        season_view::drawUniverse(device,layout(size.x,size.y),view);
         return;
     }
     galaxy_wildlife_view::draw(device,viewer);
@@ -687,7 +687,7 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
             }
         }
     }
-    season_view::drawAtlas(device,layout(size.x,size.y),view);
+    season_view::drawUniverse(device,layout(size.x,size.y),view);
 #ifdef SPORE_CORE_PLAYTEST
     const auto hudRequest=folder/"lineage-hud.request";
     if(const auto* world=selectedWorld();world && selected && view.title==world->name &&
@@ -711,9 +711,9 @@ bool pointerDown(float x,float y,int width,int height){
         return true;
     }
     if(!visible)return false;
-    pointerHeld=season_view::atlasHit(layout(float(width),float(height)),{x,y},view);
-    if(planetDraft)return pointerHeld!=AtlasAction::None;
-    if(pointerHeld==AtlasAction::None){
+    pointerHeld=season_view::universeHit(layout(float(width),float(height)),{x,y},view);
+    if(planetDraft)return pointerHeld!=UniverseAction::None;
+    if(pointerHeld==UniverseAction::None){
         if(viewingColony || populationView){
             const auto* world=selectedWorld();
             if(world && world->lineage.fromCell && !saveBlocked)pickedSubject=galaxy_surface::pick(x,y);
@@ -725,12 +725,12 @@ bool pointerDown(float x,float y,int width,int height){
             pickedStar=galaxy_universe::pickStar(starCamera,x,y,float(width),float(height),starChart);
         else pickedPlanet=pickPlanet(x,y);
     }
-    return pointerHeld!=AtlasAction::None || pickedSubject || pickedNative || pickedPlanet || pickedGalaxy || pickedStar;
+    return pointerHeld!=UniverseAction::None || pickedSubject || pickedNative || pickedPlanet || pickedGalaxy || pickedStar;
 }
 bool pointerUp(float x,float y,int width,int height){
     if(landingTarget)return true;
     if(historyReady || historyDeadline){
-        if(historyClosePressed && native_menu::historyCloseHit(x,y))pointerAction=AtlasAction::Toggle;
+        if(historyClosePressed && native_menu::historyCloseHit(x,y))pointerAction=UniverseAction::Toggle;
         historyClosePressed=false;
         return true;
     }
@@ -764,10 +764,10 @@ bool pointerUp(float x,float y,int width,int height){
         pickedPlanet.reset();
         return true;
     }
-    if(pointerHeld==AtlasAction::None)return false;
-    if(visible && season_view::atlasHit(layout(float(width),float(height)),{x,y},view)==pointerHeld)
+    if(pointerHeld==UniverseAction::None)return false;
+    if(visible && season_view::universeHit(layout(float(width),float(height)),{x,y},view)==pointerHeld)
         pointerAction=pointerHeld;
-    pointerHeld=AtlasAction::None;
+    pointerHeld=UniverseAction::None;
     return true;
 }
 void textInput(wchar_t character){
@@ -785,7 +785,7 @@ void restoreFloraBuildInput(){
 }
 void cancelPointer(){
     historyClosePressed=false;
-    pointerHeld=pointerAction=AtlasAction::None;
+    pointerHeld=pointerAction=UniverseAction::None;
     clickedPlanet.reset();pickedPlanet.reset();
     clickedGalaxy.reset();pickedGalaxy.reset();
     clickedStar.reset();pickedStar.reset();

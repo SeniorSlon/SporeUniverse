@@ -12,7 +12,7 @@ using Microsoft::WRL::ComPtr;
 namespace game_window {
 namespace {
 HWND canvas=nullptr;bool keys[256]{},edges[256]{};
-bool stageActive=false,menuActive=false,menuPress=false,atlasPress=false,nativeHistoryPress=false;
+bool stageActive=false,menuActive=false,menuPress=false,universePress=false,nativeHistoryPress=false;
 PointerInput input{};
 constexpr UINT nativeZoomMessage=WM_APP+0x51b;
 constexpr UINT nativeCancelMessage=WM_APP+0x51c;
@@ -28,13 +28,13 @@ void rememberPointer(HWND wnd,LONG x,LONG y){
  input.position={float(x),float(y)};
 }
 void resetControls(HWND wnd){
- const bool ownedCapture=input.dragging || input.leftDown || menuPress || atlasPress;
+ const bool ownedCapture=input.dragging || input.leftDown || menuPress || universePress;
  std::fill(std::begin(keys),std::end(keys),false);
  std::fill(std::begin(edges),std::end(edges),false);
  input.dragging=false;
  input.clicked=input.released=input.leftDown=false;
  input.deltaX=input.deltaY=input.wheel=0;
- menuPress=atlasPress=nativeHistoryPress=false;
+ menuPress=universePress=nativeHistoryPress=false;
  native_galaxy::cancelPointer();
  native_menu::cancelPointer();
  if(ownedCapture && wnd && GetCapture()==wnd)ReleaseCapture();
@@ -76,12 +76,12 @@ LRESULT CALLBACK events(HWND wnd,UINT msg,WPARAM key,LPARAM param,UINT_PTR,DWORD
     }
  }
  if(leftDown && native_galaxy::pointerDown(input.position.x,input.position.y,input.clientWidth,input.clientHeight)){
-    atlasPress=true;
+    universePress=true;
     SetCapture(wnd);
     return 0;
  }
- if(leftUp && atlasPress){
-    atlasPress=false;
+ if(leftUp && universePress){
+    universePress=false;
     native_galaxy::pointerUp(input.position.x,input.position.y,input.clientWidth,input.clientHeight);
     if(GetCapture()==wnd)ReleaseCapture();
     return 0;
@@ -138,12 +138,12 @@ LRESULT CALLBACK events(HWND wnd,UINT msg,WPARAM key,LPARAM param,UINT_PTR,DWORD
     resetControls(wnd);
     input.inside=false;
  }
- if(msg==WM_CAPTURECHANGED && (input.dragging || input.leftDown || menuPress || atlasPress)){
+ if(msg==WM_CAPTURECHANGED && (input.dragging || input.leftDown || menuPress || universePress)){
     input.dragging=false;
     input.deltaX=input.deltaY=0;
     keys[VK_RBUTTON]=false;
     keys[VK_LBUTTON]=input.leftDown=false;
-    menuPress=atlasPress=false;
+    menuPress=universePress=false;
     native_galaxy::cancelPointer();
     native_menu::cancelPointer();
  }

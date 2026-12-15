@@ -23,12 +23,12 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
     std::string format;
     unsigned count;
     if(!(in>>format>>count))return false;
-    using galaxy_stage::AtlasSchema;
-    const auto version=galaxy_stage::readAtlasSchema(format);
-    if(version==AtlasSchema::Invalid)return false;
-    const bool extended=version>=AtlasSchema::Lineages,cosmic=version>=AtlasSchema::Galaxies;
-    const bool diverse=version>=AtlasSchema::Ecosystems,hasStaff=version>=AtlasSchema::StaffOfLife;
-    const bool spatial=version>=AtlasSchema::Sectors,hasFounder=version>=AtlasSchema::PlayerFounders;
+    using galaxy_stage::CampaignSchema;
+    const auto version=galaxy_stage::readCampaignSchema(format);
+    if(version==CampaignSchema::Invalid)return false;
+    const bool extended=version>=CampaignSchema::Lineages,cosmic=version>=CampaignSchema::Galaxies;
+    const bool diverse=version>=CampaignSchema::Ecosystems,hasStaff=version>=CampaignSchema::StaffOfLife;
+    const bool spatial=version>=CampaignSchema::Sectors,hasFounder=version>=CampaignSchema::PlayerFounders;
     std::set<std::pair<uint32_t,uint32_t>> loadedContacts;
     std::vector<Galaxy> loadedGalaxies;
     std::set<uint32_t> loadedRoots;
@@ -58,7 +58,7 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
         if(diverse){
             auto& ecosystem=world.ecosystem;
             if(!(in>>ecosystem.random))return false;
-            const bool edits=version>=AtlasSchema::EditedBranches;
+            const bool edits=version>=CampaignSchema::EditedBranches;
             if(edits){
                 unsigned branches;
                 if(!(in>>branches) || branches<selection::founderCount || branches>selection::maximumBranches)return false;
@@ -76,13 +76,13 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
                        seed>unsigned(evolution::Seed::Thermal) ||
                        (a.instance && a.type!=TypeIDs::cll) || (b.instance && b.type!=TypeIDs::crt))return false;
                     branch.seed=evolution::Seed(seed);
-                    if(version>=AtlasSchema::Habitats &&
+                    if(version>=CampaignSchema::Habitats &&
                        (!(in>>branch.color) || (branch.color && (branch.color>>24)!=0xff)))return false;
                 }
             }
             if(!selection::valid(ecosystem) ||
                 (world.lineage.fromCell?selection::population(ecosystem)!=p.count:ecosystem.random!=0))return false;
-            if(version>=AtlasSchema::PlayerHerd){
+            if(version>=CampaignSchema::PlayerHerd){
                 unsigned slot;
                 if(!(in>>slot) || slot>ecosystem.branches.size())return false;
                 if(slot){
@@ -102,10 +102,10 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
         if(hasFounder){
             if(!(in>>world.playerFounded))return false;
         }else world.playerFounded=world.lineage.fromCell && world.lineage.founder==id;
-        if(version>=AtlasSchema::Habitats && !(in>>world.builtAtlasTribe))return false;
-        if(version>=AtlasSchema::Settlements && !(in>>world.builtAtlasCity))return false;
-        if(version>=AtlasSchema::DestroyedWorlds && !(in>>world.destroyed))return false;
-        if(version>=AtlasSchema::CreatedWorlds){
+        if(version>=CampaignSchema::Habitats && !(in>>world.builtUniverseTribe))return false;
+        if(version>=CampaignSchema::Settlements && !(in>>world.builtUniverseCity))return false;
+        if(version>=CampaignSchema::DestroyedWorlds && !(in>>world.destroyed))return false;
+        if(version>=CampaignSchema::CreatedWorlds){
             bool created;
             if(!(in>>created))return false;
             if(created){
@@ -113,7 +113,7 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
                 if(!planet_design::read(in,*world.design))return false;
             }
         }
-        if(version>=AtlasSchema::FoodWebs){
+        if(version>=CampaignSchema::FoodWebs){
             bool enabled;
             if(!(in>>enabled))return false;
             if(enabled){
@@ -141,7 +141,7 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
                    !world.wildlifeSightings.emplace(key,WildlifeActivity(activity)).second)return false;
             }
         }else if(world.staffOfLife)world.foodWeb=food::initial(world.plants,world.plants);
-        if(version>=AtlasSchema::WildlifeRoster){
+        if(version>=CampaignSchema::WildlifeRoster){
             for(auto* roster:{&world.floraRoster,&world.faunaRoster}){
                 unsigned entries;
                 if(!(in>>entries) || entries>nativeSpeciesCapacity)return false;
@@ -150,7 +150,7 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
                     if(!(in>>key.instanceID>>key.typeID>>key.groupID))return false;
             }
         }
-        if(version>=AtlasSchema::WildlifeIndividuals){
+        if(version>=CampaignSchema::WildlifeIndividuals){
             bool managed;
             if(!(in>>managed))return false;
             if(managed){
@@ -164,7 +164,7 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
                     if(actor.species>=world.faunaRoster.size() || !world.faunaRoster[actor.species].instanceID)return false;
             }
         }
-        if(version>=AtlasSchema::ObservedEvents){
+        if(version>=CampaignSchema::ObservedEvents){
             std::string sceneEvent,deathReport;
             auto& society=world.society;
             auto& cargo=society.shipment;
@@ -208,7 +208,7 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
             world.deathReport=fromUtf8(deathReport);
         }
         if(!world.lineage.fromCell && p.count>selection::habitatCapacity)return false;
-        if(version<AtlasSchema::EditedBranches && world.lineage.fromCell && world.lineage.stage!=evolution::Stage::Cell){
+        if(version<CampaignSchema::EditedBranches && world.lineage.fromCell && world.lineage.stage!=evolution::Stage::Cell){
             if(const auto lead=selection::leader(world.ecosystem);lead && world.species.instanceID){
                 auto& branch=world.ecosystem.branches[*lead];
                 if(world.species!=galaxy_surface::landModel(branch))
@@ -256,10 +256,10 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
     return true;
 }
 
-void writeCampaign(std::ostream& out,const std::map<uint32_t,World>& atlas,
+void writeCampaign(std::ostream& out,const std::map<uint32_t,World>& worldsByPlanetId,
                    const std::set<std::pair<uint32_t,uint32_t>>& contacts,const std::vector<Galaxy>& galaxies){
-    out<<galaxy_stage::atlasMagic<<unsigned(galaxy_stage::currentAtlasSchema)<<' '<<atlas.size()<<'\n'<<std::setprecision(9);
-    for(const auto& [id,world]:atlas){
+    out<<galaxy_stage::campaignMagic<<unsigned(galaxy_stage::currentCampaignSchema)<<' '<<worldsByPlanetId.size()<<'\n'<<std::setprecision(9);
+    for(const auto& [id,world]:worldsByPlanetId){
         const auto& p=world.population;
         out<<id<<' '<<std::quoted(utf8(world.name))<<' '<<world.climate.temperature<<' '<<world.climate.atmosphere<<' '
            <<world.plants<<' '<<world.species.instanceID<<' '<<world.species.typeID<<' '<<world.species.groupID
@@ -276,7 +276,7 @@ void writeCampaign(std::ostream& out,const std::map<uint32_t,World>& atlas,
             out<<' '<<branch.color;
         }
         out<<' '<<(world.playerHerd?*world.playerHerd+1:0);
-        out<<' '<<world.staffOfLife<<' '<<world.playerFounded<<' '<<world.builtAtlasTribe<<' '<<world.builtAtlasCity
+        out<<' '<<world.staffOfLife<<' '<<world.playerFounded<<' '<<world.builtUniverseTribe<<' '<<world.builtUniverseCity
            <<' '<<world.destroyed<<' '<<world.design.has_value();
         if(world.design)planet_design::write(out,*world.design);
         out<<' '<<world.foodWeb.has_value();

@@ -56,8 +56,8 @@ std::optional<InventoryPreview> planInventoryTask(cPlanetRecord& record,const Wo
     float bestHabitat=-1.f;
     for(const auto& choice:worlds){
         if(choice.id==record.mKey.internalValue || !choice.record || !rocky(*choice.record))continue;
-        const auto candidate=atlas.find(choice.id);
-        if(candidate==atlas.end() || candidate->second.destroyed || candidate->second.galaxy!=world.galaxy || !candidate->second.foodWeb)continue;
+        const auto candidate=worldsByPlanetId.find(choice.id);
+        if(candidate==worldsByPlanetId.end() || candidate->second.destroyed || candidate->second.galaxy!=world.galaxy || !candidate->second.foodWeb)continue;
         const auto conditions=foodConditions(candidate->second);
         const auto& target=*candidate->second.foodWeb;
         const float habitat=food::suitability(conditions,target.adaptation);
@@ -138,9 +138,9 @@ void fillFoodInventory(cPlanetRecord& record,const World* world){
         std::move(adaptationText),{},{},
         adapt?std::optional{InventoryTask::Adapt}:std::nullopt});
     const auto relocation=planInventoryTask(record,*world,InventoryTask::Relocate);
-    const auto transfer=relocation && relocation->destination?atlas.find(*relocation->destination):atlas.end();
+    const auto transfer=relocation && relocation->destination?worldsByPlanetId.find(*relocation->destination):worldsByPlanetId.end();
     auto transferText=std::wstring(L"В этой системе нет подходящей цели с кормом и свободным местом.");
-    if(transfer!=atlas.end()){
+    if(transfer!=worldsByPlanetId.end()){
         const auto count=relocation->before.herbivores-relocation->after.herbivores;
         transferText=transfer->second.name+L" · особей "+std::to_wstring(count)+L" · "+
             std::to_wstring(food::relocationCost)+L" запаса";
@@ -195,7 +195,7 @@ void fillPlanetInventory(cPlanetRecord& record){
     }
     if(inventoryTab==InventoryTab::Colonies){
         if(world && world->lineage.founder){
-            for(const auto& [id,colony]:atlas){
+            for(const auto& [id,colony]:worldsByPlanetId){
                 if(id==world->lineage.founder || colony.lineage.founder!=world->lineage.founder)continue;
                 const auto* star=starById(systemID(id));
                 auto status=star && !star->mName.empty()?L"Система «"+wide(star->mName)+L"» · ":std::wstring{};
@@ -237,7 +237,7 @@ void fillPlanetInventory(cPlanetRecord& record){
     }else if(world && world->population.count && world->species.instanceID){
         const auto key=creatureKey(world->species);
         planetInventory.push_back({assetName(world->species),std::wstring(stageName(world->lineage.stage))+
-            L" · "+std::to_wstring(world->population.count)+L" особей в Атласе"+
+            L" · "+std::to_wstring(world->population.count)+L" особей на планете"+
             (world->population.adaptations?L" · приспособились":L" · развивается"),{},key,{},{},{},world->species});
     }
     size_t plants=0;
@@ -295,8 +295,8 @@ void fillPlanetInventory(cPlanetRecord& record){
 }
 void openPlanetInventory(cPlanetRecord& record){
     if(!saveBlocked && Simulator::GetCurrentContext()==SpaceContext::SolarSystem){
-        const auto entry=atlas.find(record.mKey.internalValue);
-        if(entry!=atlas.end()){
+        const auto entry=worldsByPlanetId.find(record.mKey.internalValue);
+        if(entry!=worldsByPlanetId.end()){
             auto& stored=entry->second;
             if(stored.staffOfLife && (stored.floraRoster.empty() || stored.faunaRoster.empty()) &&
                restoreStaffHabitat(record,stored))
@@ -310,11 +310,11 @@ void openPlanetInventory(cPlanetRecord& record){
     inventoryPreview.reset();
     inventoryFeedback.clear();
     fillPlanetInventory(record);
-    overlay=season_view::AtlasOverlay::PlanetInventory;
+    overlay=season_view::UniverseOverlay::PlanetInventory;
     trace("atlas-planet-inventory-open");
 }
 void closePlanetInventory(){
-    overlay=season_view::AtlasOverlay::None;
+    overlay=season_view::UniverseOverlay::None;
     planetInventory.clear();
     inventoryWorld.reset();
     inventoryPreview.reset();
@@ -331,7 +331,7 @@ void restoreInventory(const InventoryReturn& state,const std::wstring& feedback)
     constexpr auto pageSize=season_view::planetInventoryPageSize;
     const auto pages=std::max(size_t(1),(planetInventory.size()+pageSize-1)/pageSize);
     inventoryPage=std::min(state.page,pages-1);
-    overlay=season_view::AtlasOverlay::PlanetInventory;
+    overlay=season_view::UniverseOverlay::PlanetInventory;
 }
 void applyInventoryTask(cPlanetRecord& record,InventoryTask task){
     auto* world=editWorld();
@@ -345,7 +345,7 @@ void applyInventoryTask(cPlanetRecord& record,InventoryTask task){
         inventoryFeedback=L"Сравните прогнозы. Примените действие или сбросьте выбор.";
         trace("atlas-ecology-preview-open");
     }else{
-        auto* destination=planned->destination?&atlas.at(*planned->destination):nullptr;
+        auto* destination=planned->destination?&worldsByPlanetId.at(*planned->destination):nullptr;
         auto before=*world;
         auto destinationBefore=destination?std::optional{*destination}:std::nullopt;
         std::wstring message;
@@ -379,7 +379,7 @@ void applyInventoryTask(cPlanetRecord& record,InventoryTask task){
         }else{
             *world=std::move(before);
             if(destination)*destination=std::move(*destinationBefore);
-            inventoryFeedback=L"Изменение отменено. Атлас не удалось сохранить.";
+            inventoryFeedback=L"Изменение отменено. Не удалось сохранить Вселенную.";
         }
         inventoryPreview.reset();
     }
@@ -411,44 +411,44 @@ static void executeInventoryAction(RowCommand command,const InventoryEntry& entr
     }
 }
 
-void handleInventoryAction(AtlasAction action){
+void handleInventoryAction(UniverseAction action){
     constexpr auto pageSize=season_view::planetInventoryPageSize;
     auto* record=selectedRecord();
-    if(action==AtlasAction::Toggle || !record || inventoryWorld!=record->mKey.internalValue){
+    if(action==UniverseAction::Toggle || !record || inventoryWorld!=record->mKey.internalValue){
         closePlanetInventory();
         return;
     }
-    if(action==AtlasAction::InventoryCreateSpecies && inventoryTab==InventoryTab::Library &&
+    if(action==UniverseAction::InventoryCreateSpecies && inventoryTab==InventoryTab::Library &&
        view.enabled[size_t(action)]){
         openEditor();
         return;
     }
-    if(action==AtlasAction::InventoryEcology || action==AtlasAction::InventorySpecies ||
-       action==AtlasAction::InventoryJournal || action==AtlasAction::InventoryColonies || action==AtlasAction::InventoryIntroduce){
+    if(action==UniverseAction::InventoryEcology || action==UniverseAction::InventorySpecies ||
+       action==UniverseAction::InventoryJournal || action==UniverseAction::InventoryColonies || action==UniverseAction::InventoryIntroduce){
         if(inventoryTab==InventoryTab::Library ||
-           (action==AtlasAction::InventoryIntroduce && !view.enabled[size_t(action)]))return;
-        const auto tab=action==AtlasAction::InventoryEcology?InventoryTab::Ecology:
-            action==AtlasAction::InventorySpecies?InventoryTab::Species:
-            action==AtlasAction::InventoryColonies?InventoryTab::Colonies:
-            action==AtlasAction::InventoryIntroduce?InventoryTab::Introduce:InventoryTab::Journal;
+           (action==UniverseAction::InventoryIntroduce && !view.enabled[size_t(action)]))return;
+        const auto tab=action==UniverseAction::InventoryEcology?InventoryTab::Ecology:
+            action==UniverseAction::InventorySpecies?InventoryTab::Species:
+            action==UniverseAction::InventoryColonies?InventoryTab::Colonies:
+            action==UniverseAction::InventoryIntroduce?InventoryTab::Introduce:InventoryTab::Journal;
         if(tab==inventoryTab)return;
         inventoryTab=tab;
         inventoryPage=0;
         inventoryPreview.reset();
         inventoryFeedback.clear();
         fillPlanetInventory(*record);
-    }else if(action==AtlasAction::InventoryCancelPreview){
+    }else if(action==UniverseAction::InventoryCancelPreview){
         inventoryPreview.reset();
         inventoryFeedback.clear();
         fillPlanetInventory(*record);
         trace("atlas-ecology-preview-cancelled");
-    }else if(action==AtlasAction::Next && (inventoryPage+1)*pageSize<planetInventory.size())++inventoryPage;
-    else if(action==AtlasAction::Previous && inventoryPage)--inventoryPage;
+    }else if(action==UniverseAction::Next && (inventoryPage+1)*pageSize<planetInventory.size())++inventoryPage;
+    else if(action==UniverseAction::Previous && inventoryPage)--inventoryPage;
     else if(!saveBlocked){
-        const bool apply=action>=AtlasAction::InventoryRowFirst && action<=AtlasAction::InventoryRowLast;
-        const bool find=action>=AtlasAction::InventoryFindFirst && action<=AtlasAction::InventoryFindLast;
+        const bool apply=action>=UniverseAction::InventoryRowFirst && action<=UniverseAction::InventoryRowLast;
+        const bool find=action>=UniverseAction::InventoryFindFirst && action<=UniverseAction::InventoryFindLast;
         if(!apply && !find)return;
-        const auto first=find?AtlasAction::InventoryFindFirst:AtlasAction::InventoryRowFirst;
+        const auto first=find?UniverseAction::InventoryFindFirst:UniverseAction::InventoryRowFirst;
         const auto index=inventoryPage*pageSize+size_t(action)-size_t(first);
         if(index>=planetInventory.size())return;
         const auto entry=planetInventory[index];

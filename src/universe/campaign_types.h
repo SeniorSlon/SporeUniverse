@@ -54,8 +54,8 @@ struct World {
     uint32_t galaxy=0;
     bool staffOfLife=false;
     bool playerFounded=false;
-    bool builtAtlasTribe=false;
-    bool builtAtlasCity=false;
+    bool builtUniverseTribe=false;
+    bool builtUniverseCity=false;
     bool destroyed=false;
     std::optional<planet_design::Design> design;
     std::optional<food::State> foodWeb;

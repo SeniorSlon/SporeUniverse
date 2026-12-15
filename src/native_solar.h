@@ -8,12 +8,12 @@ namespace native_solar {
 void init(const std::filesystem::path& directory);
 void removeSurfaceCameraGuard();
 void armStageLaunch();
-bool atlasMap();
-bool atlasSystem(Simulator::cStarRecord*);
-bool atlasLand(Simulator::cPlanet*);
-bool atlasLift(bool resumingSurface=false);
-void atlasQuit(bool saveCampaign);
-bool atlasQuitPending();
+bool universeMap();
+bool universeSystem(Simulator::cStarRecord*);
+bool universeLand(Simulator::cPlanet*);
+bool universeLift(bool resumingSurface=false);
+void universeQuit(bool saveCampaign);
+bool universeQuitPending();
 void cancelStageLaunch();
 bool stageLaunchPending();
 void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool galleryReady,

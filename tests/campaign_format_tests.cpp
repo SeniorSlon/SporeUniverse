@@ -1,4 +1,4 @@
-#include "../src/atlas/campaign_format.h"
+#include "../src/universe/campaign_format.h"
 #include <sstream>
 #include <iostream>
 
@@ -44,7 +44,7 @@ int main(){
        !checkMigration("GALAXY3 1 "+populated+" .5 0 0 0 0 21 0 0 0 17 0 1 17 \"Home\"",42,21,12,false) ||
        !checkMigration("GALAXY7 1 "+populated+" .5 0 0 0 1 21 0 0 0 17 42"+founders+
                        " 0 1 0 1 17 \"Home\" 0 0",42,21,12,true)){
-        std::cerr<<"Atlas format migration or transactional load failed\n";
+        std::cerr<<"Campaign format migration or transactional load failed\n";
         return 1;
     }
 }

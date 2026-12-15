@@ -105,21 +105,21 @@ void startStageExit(){
     stopWildlife();
     stopPopulationView();
     restoreOrbitCamera();
-    const bool hasCreated=std::any_of(atlas.begin(),atlas.end(),[](const auto& item){return item.second.design.has_value();});
+    const bool hasCreated=std::any_of(worldsByPlanetId.begin(),worldsByPlanetId.end(),[](const auto& item){return item.second.design.has_value();});
     const auto context=Simulator::GetCurrentContext();
     if(context!=SpaceContext::Planet)restoreLandingSpecies();
     bool canCheckpoint=!hasCreated || context!=SpaceContext::Planet;
     if(hasCreated && canCheckpoint){
         if(context==SpaceContext::SolarSystem)
             if(const auto* record=Simulator::GetActivePlanetRecord()){
-                const auto entry=atlas.find(record->mKey.internalValue);
-                if(entry!=atlas.end() && entry->second.design)canCheckpoint=native_solar::atlasMap();
+                const auto entry=worldsByPlanetId.find(record->mKey.internalValue);
+                if(entry!=worldsByPlanetId.end() && entry->second.design)canCheckpoint=native_solar::universeMap();
             }
         if(canCheckpoint)galaxy_planet_native::detachAll();
     }
     releasePresentation();
     leaving=true;
-    native_solar::atlasQuit(canCheckpoint && !saveBlocked);
+    native_solar::universeQuit(canCheckpoint && !saveBlocked);
     trace("atlas-stage-exiting");
 }
 void updateDraftHeightMap(PlanetDraft& draft){
@@ -132,7 +132,7 @@ void openPlanetDraft(){
     planetDraft.emplace();
     planetDraft->system=system->mKey.internalValue;
     planetDraft->design.name=L"Новый мир "+std::to_wstring(unsigned(system->mPlanetCount)+1);
-    overlay=season_view::AtlasOverlay::PlanetEditor;
+    overlay=season_view::UniverseOverlay::PlanetEditor;
     updateDraftHeightMap(*planetDraft);
     trace("atlas-planet-editor-open");
 }
@@ -146,7 +146,7 @@ void commitPlanetDraft(){
         return;
     }
     const auto target=galaxy_planet_native::nextId(*system);
-    if(!target || atlas.count(*target)){
+    if(!target || worldsByPlanetId.count(*target)){
         draft.message=L"В этой системе нет свободной орбиты для новой планеты.";
         return;
     }
@@ -162,16 +162,16 @@ void commitPlanetDraft(){
     created.galaxy=activeGalaxy;
     created.lineage.founder=*target;
     created.design=design;
-    auto [entry,inserted]=atlas.emplace(*target,std::move(created));
+    auto [entry,inserted]=worldsByPlanetId.emplace(*target,std::move(created));
     if(!inserted)return;
     if(!galaxy_planet_native::attach(*system,*star->mpSolarSystem,*target,design)){
-        atlas.erase(entry);
+        worldsByPlanetId.erase(entry);
         draft.message=L"Spore не смогла сформировать эту планету.";
         return;
     }
     if(!save()){
         galaxy_planet_native::detach(*system,*star->mpSolarSystem,*target);
-        atlas.erase(entry);
+        worldsByPlanetId.erase(entry);
         draft.message=L"Не удалось записать кампанию. Черновик остался открыт.";
         return;
     }
@@ -180,53 +180,53 @@ void commitPlanetDraft(){
     terraforming=false;
     notice=L"Планета «"+design.name+L"» создана.";
     planetDraft.reset();
-    overlay=season_view::AtlasOverlay::None;
+    overlay=season_view::UniverseOverlay::None;
     trace("atlas-planet-created");
 }
-void editPlanetDraft(AtlasAction action){
+void editPlanetDraft(UniverseAction action){
     using planet_design::Terrain;
     using planet_design::Tool;
     auto& draft=*planetDraft;
     auto& design=draft.design;
-    if(action==AtlasAction::Toggle){
+    if(action==UniverseAction::Toggle){
         planetDraft.reset();
-        overlay=season_view::AtlasOverlay::None;
+        overlay=season_view::UniverseOverlay::None;
         trace("atlas-planet-editor-cancelled");
         return;
     }
-    if(action==AtlasAction::NamePlanet){
+    if(action==UniverseAction::NamePlanet){
         draft.naming=!draft.naming;
         return;
     }
     draft.naming=false;
     draft.message.clear();
     switch(action){
-    case AtlasAction::CommitPlanet:commitPlanetDraft();return;
-    case AtlasAction::TerrainPrevious:case AtlasAction::TerrainNext:{
+    case UniverseAction::CommitPlanet:commitPlanetDraft();return;
+    case UniverseAction::TerrainPrevious:case UniverseAction::TerrainNext:{
         constexpr unsigned count=unsigned(Terrain::Desert)+1;
-        const unsigned offset=action==AtlasAction::TerrainNext?1:count-1;
+        const unsigned offset=action==UniverseAction::TerrainNext?1:count-1;
         design.terrain=Terrain((unsigned(design.terrain)+offset)%count);
         updateDraftHeightMap(draft);
         return;
     }
-    case AtlasAction::Cool:case AtlasAction::Warm:
-        design.temperature=galaxy_stage::terraformStep(design.temperature,action==AtlasAction::Warm);return;
-    case AtlasAction::ThinAir:case AtlasAction::ThickenAir:
-        design.atmosphere=galaxy_stage::terraformStep(design.atmosphere,action==AtlasAction::ThickenAir);return;
-    case AtlasAction::Drain:case AtlasAction::AddWater:
-        design.water=galaxy_stage::terraformStep(design.water,action==AtlasAction::AddWater);return;
-    case AtlasAction::OrbitCloser:case AtlasAction::OrbitFarther:
-        design.orbit=std::clamp(design.orbit+(action==AtlasAction::OrbitFarther?.125f:-.125f),0.f,1.f);return;
-    case AtlasAction::RaiseTerrain:draft.brush=Tool::Raise;return;
-    case AtlasAction::LowerTerrain:draft.brush=Tool::Lower;return;
-    case AtlasAction::SmoothTerrain:draft.brush=Tool::Smooth;return;
-    case AtlasAction::BrushSmaller:case AtlasAction::BrushLarger:
-        draft.radius=std::clamp(draft.radius+(action==AtlasAction::BrushLarger?.045f:-.045f),
+    case UniverseAction::Cool:case UniverseAction::Warm:
+        design.temperature=galaxy_stage::terraformStep(design.temperature,action==UniverseAction::Warm);return;
+    case UniverseAction::ThinAir:case UniverseAction::ThickenAir:
+        design.atmosphere=galaxy_stage::terraformStep(design.atmosphere,action==UniverseAction::ThickenAir);return;
+    case UniverseAction::Drain:case UniverseAction::AddWater:
+        design.water=galaxy_stage::terraformStep(design.water,action==UniverseAction::AddWater);return;
+    case UniverseAction::OrbitCloser:case UniverseAction::OrbitFarther:
+        design.orbit=std::clamp(design.orbit+(action==UniverseAction::OrbitFarther?.125f:-.125f),0.f,1.f);return;
+    case UniverseAction::RaiseTerrain:draft.brush=Tool::Raise;return;
+    case UniverseAction::LowerTerrain:draft.brush=Tool::Lower;return;
+    case UniverseAction::SmoothTerrain:draft.brush=Tool::Smooth;return;
+    case UniverseAction::BrushSmaller:case UniverseAction::BrushLarger:
+        draft.radius=std::clamp(draft.radius+(action==UniverseAction::BrushLarger?.045f:-.045f),
             planet_design::minBrushRadius,planet_design::maxBrushRadius);
         return;
-    case AtlasAction::BrushWeaker:case AtlasAction::BrushStronger:
-        draft.strength=std::clamp(draft.strength+(action==AtlasAction::BrushStronger?.1f:-.1f),.1f,1.f);return;
-    case AtlasAction::UndoBrush:
+    case UniverseAction::BrushWeaker:case UniverseAction::BrushStronger:
+        draft.strength=std::clamp(draft.strength+(action==UniverseAction::BrushStronger?.1f:-.1f),.1f,1.f);return;
+    case UniverseAction::UndoBrush:
         if(!draft.strokeStarts.empty()){
             design.brushes.resize(draft.strokeStarts.back());
             draft.strokeStarts.pop_back();
@@ -241,12 +241,12 @@ void updatePlanetDraft(const game_window::PointerInput& input,bool finishNaming)
     draft.yaw=std::remainder(draft.yaw-input.deltaX*.008f,6.2831853f);
     draft.pitch=std::clamp(draft.pitch+input.deltaY*.008f,-1.5f,1.5f);
     const auto p=input.position;
-    if(input.wheel && season_view::atlasHit(layout(float(input.clientWidth),float(input.clientHeight)),
-        {input.wheelPosition.x,input.wheelPosition.y},view)==AtlasAction::None)
+    if(input.wheel && season_view::universeHit(layout(float(input.clientWidth),float(input.clientHeight)),
+        {input.wheelPosition.x,input.wheelPosition.y},view)==UniverseAction::None)
         draft.zoom=std::clamp(draft.zoom*std::pow(1.12f,input.wheel),galaxy_planet_preview::minimumZoom,galaxy_planet_preview::maximumZoom);
     const auto pick=[&](const auto& point){
-        if(season_view::atlasHit(layout(float(input.clientWidth),float(input.clientHeight)),
-            {point.x,point.y},view)!=AtlasAction::None)return std::optional<terrain3d::Point>{};
+        if(season_view::universeHit(layout(float(input.clientWidth),float(input.clientHeight)),
+            {point.x,point.y},view)!=UniverseAction::None)return std::optional<terrain3d::Point>{};
         return galaxy_planet_preview::hit(point.x,point.y,input.clientWidth,input.clientHeight,
             draft.design,draft.yaw,draft.pitch,draft.zoom,draft.heights?&*draft.heights:nullptr);
     };
@@ -274,7 +274,7 @@ void restoreCreatedPlanets(SpaceContext context){
     auto* star=Simulator::GetActiveStar();
     if(!system || !star || !star->mpSolarSystem || attachedSystem==system->mKey.internalValue)return;
     attachedSystem=system->mKey.internalValue;
-    for(auto& [id,world]:atlas){
+    for(auto& [id,world]:worldsByPlanetId){
         if(Simulator::PlanetID(id).GetStarID()!=system->mKey)continue;
         if(!world.destroyed && world.staffOfLife && !world.design && !saveBlocked){
             const auto& records=system->GetPlanetRecords();

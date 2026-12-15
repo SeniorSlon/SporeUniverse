@@ -1,4 +1,4 @@
-#include "../src/atlas/inventory.h"
+#include "../src/universe/inventory.h"
 #include <iostream>
 
 using namespace native_galaxy::detail;

@@ -9,7 +9,7 @@ bool load(){
     const bool exists=std::filesystem::exists(saveFile,error);
     if(error || !exists)return !error;
     std::ifstream in(saveFile);
-    return readCampaign(in,atlas,contacts,galaxies);
+    return readCampaign(in,worldsByPlanetId,contacts,galaxies);
 }
 
 bool save(){
@@ -17,13 +17,13 @@ bool save(){
     auto temporary=saveFile;
     temporary+=L".tmp";
     std::ofstream out(temporary,std::ios::trunc);
-    writeCampaign(out,atlas,contacts,galaxies);
+    writeCampaign(out,worldsByPlanetId,contacts,galaxies);
     out.close();
     if(out && MoveFileExW(temporary.c_str(),saveFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){
         wildlifeDirty=false;
         return true;
     }
-    notice=L"Не удалось сохранить Атлас.";
+    notice=L"Не удалось сохранить Вселенную.";
     playing=false;
     trace("atlas-save-failed");
     return false;

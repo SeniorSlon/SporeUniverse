@@ -42,14 +42,14 @@ int main(){
     assert(cityLanding(true,false,true)==CityLanding::City);
     assert(cityLanding(true,false,false)==CityLanding::Unavailable);
 
-    using galaxy_stage::AtlasSchema;
-    using galaxy_stage::readAtlasSchema;
-    for(unsigned i=1;i<=unsigned(galaxy_stage::currentAtlasSchema);++i)
-        assert(readAtlasSchema("GALAXY"+std::to_string(i))==AtlasSchema(i));
-    assert(readAtlasSchema("GALAXY")==AtlasSchema::Invalid);
-    assert(readAtlasSchema("GALAXY07")==AtlasSchema::Invalid);
-    assert(readAtlasSchema("GALAXY7abc")==AtlasSchema::Invalid);
-    assert(readAtlasSchema("GALAXY"+std::to_string(unsigned(galaxy_stage::currentAtlasSchema)+1))==AtlasSchema::Invalid);
+    using galaxy_stage::CampaignSchema;
+    using galaxy_stage::readCampaignSchema;
+    for(unsigned i=1;i<=unsigned(galaxy_stage::currentCampaignSchema);++i)
+        assert(readCampaignSchema("GALAXY"+std::to_string(i))==CampaignSchema(i));
+    assert(readCampaignSchema("GALAXY")==CampaignSchema::Invalid);
+    assert(readCampaignSchema("GALAXY07")==CampaignSchema::Invalid);
+    assert(readCampaignSchema("GALAXY7abc")==CampaignSchema::Invalid);
+    assert(readCampaignSchema("GALAXY"+std::to_string(unsigned(galaxy_stage::currentCampaignSchema)+1))==CampaignSchema::Invalid);
     using galaxy_stage::EscapeAction;
     assert(galaxy_stage::escapeAction(false,true,true)==EscapeAction::CloseMenu);
     assert(galaxy_stage::escapeAction(false,false,true)==EscapeAction::OpenMenu);
@@ -396,14 +396,14 @@ int main(){
     bool owned=false,builderCalled=false,saveCalled=false;
     const auto build=[&]{builderCalled=true;return true;};
     const auto fail=[&]{assert(owned && !builderCalled);saveCalled=true;return false;};
-    assert(galaxy_stage::buildAtlasSettlement(owned,fail,build)==SettlementBuild::SaveRejected);
+    assert(galaxy_stage::buildUniverseSettlement(owned,fail,build)==SettlementBuild::SaveRejected);
     assert(!owned && saveCalled && !builderCalled);
     const auto persist=[&]{assert(owned && !builderCalled);saveCalled=true;return true;};
     const auto noNativeData=[&]{builderCalled=true;return false;};
-    assert(galaxy_stage::buildAtlasSettlement(owned,persist,noNativeData)==SettlementBuild::Unavailable);
+    assert(galaxy_stage::buildUniverseSettlement(owned,persist,noNativeData)==SettlementBuild::Unavailable);
     assert(owned && builderCalled);
     saveCalled=builderCalled=false;
-    assert(galaxy_stage::buildAtlasSettlement(owned,fail,build)==SettlementBuild::Built);
+    assert(galaxy_stage::buildUniverseSettlement(owned,fail,build)==SettlementBuild::Built);
     assert(owned && !saveCalled && builderCalled);
     assert(galaxy_stage::settlementAbandoned(true,0,Stage::Civilization,Stage::Civilization));
     assert(galaxy_stage::settlementAbandoned(true,12,Stage::Creature,Stage::Civilization));

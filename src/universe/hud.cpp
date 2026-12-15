@@ -10,8 +10,8 @@
 namespace native_galaxy::detail {
 std::optional<std::pair<uint32_t,uint32_t>> regionalContact(uint32_t galaxy){
     for(const auto& [a,b]:contacts){
-        const auto first=atlas.find(a),second=atlas.find(b);
-        if(first!=atlas.end() && second!=atlas.end() && !first->second.destroyed && !second->second.destroyed &&
+        const auto first=worldsByPlanetId.find(a),second=worldsByPlanetId.find(b);
+        if(first!=worldsByPlanetId.end() && second!=worldsByPlanetId.end() && !first->second.destroyed && !second->second.destroyed &&
            first->second.galaxy==galaxy && second->second.galaxy==galaxy)
             return std::pair{a,b};
     }
@@ -22,7 +22,7 @@ std::wstring mapSummary(uint32_t galaxy,const cStarRecord* star){
     std::set<uint32_t> surveyedStarIDs;
     std::wstring inhabitants,colonyRoute;
     std::set<uint32_t> lineages;
-    for(const auto& [key,world]:atlas){
+    for(const auto& [key,world]:worldsByPlanetId){
         if(world.destroyed || world.galaxy!=galaxy || (star && systemID(key)!=star->mKey.internalValue))continue;
         ++surveyed;
         surveyedStarIDs.insert(systemID(key));
@@ -30,8 +30,8 @@ std::wstring mapSummary(uint32_t galaxy,const cStarRecord* star){
         ++inhabited;
         space+=world.lineage.stage==evolution::Stage::Space;
         lineages.insert(world.lineage.founder);
-        if(const auto origin=atlas.find(world.lineage.founder);
-           key!=world.lineage.founder && origin!=atlas.end() && origin->second.playerFounded){
+        if(const auto origin=worldsByPlanetId.find(world.lineage.founder);
+           key!=world.lineage.founder && origin!=worldsByPlanetId.end() && origin->second.playerFounded){
             if(!playerColonies)colonyRoute=origin->second.name+L" → "+world.name;
             ++playerColonies;
         }
@@ -40,8 +40,8 @@ std::wstring mapSummary(uint32_t galaxy,const cStarRecord* star){
             inhabitants+=L"\n"+world.name+L" · "+assetName(world.species)+L" · "+stageName(world.lineage.stage);
         }
     }
-    std::wstring result=star?L"Каменистых миров в Атласе: ":L"Обследованных систем: "+std::to_wstring(surveyedStarIDs.size())+
-        L"\nКаменистых миров в Атласе: ";
+    std::wstring result=star?L"Известных каменистых миров: ":L"Обследованных систем: "+std::to_wstring(surveyedStarIDs.size())+
+        L"\nИзвестных каменистых миров: ";
     result+=std::to_wstring(surveyed)+L" · населено: "+std::to_wstring(inhabited)+L" · освоили космос: "+std::to_wstring(space);
     if(playerColonies)
         result+=L"\nКолонии твоих линий: "+std::to_wstring(playerColonies)+L" · "+colonyRoute;
@@ -67,8 +67,8 @@ std::wstring mapSummary(uint32_t galaxy,const cStarRecord* star){
     const World* galaxySecond=nullptr;
     unsigned links=0,galaxyLinks=0;
     for(const auto& [a,b]:contacts){
-        const auto& left=atlas.at(a);
-        const auto& right=atlas.at(b);
+        const auto& left=worldsByPlanetId.at(a);
+        const auto& right=worldsByPlanetId.at(b);
         if(left.destroyed || right.destroyed || left.galaxy!=galaxy || right.galaxy!=galaxy)continue;
         ++galaxyLinks;
         if(!galaxyFirst){galaxyFirst=&left;galaxySecond=&right;}
@@ -100,24 +100,24 @@ std::wstring planetGoal(const World& world){
     const auto& lineage=world.lineage;
     const auto& p=world.population;
     if(world.flight){
-        const auto target=atlas.find(world.flight->destination);
+        const auto target=worldsByPlanetId.find(world.flight->destination);
         const auto progress=unsigned(expedition::progress(*world.flight,elapsed/evolution::generationSeconds)*100.f);
-        return L"Экспедиция · "+(target==atlas.end()?std::wstring(L"другая система"):target->second.name)+
+        return L"Экспедиция · "+(target==worldsByPlanetId.end()?std::wstring(L"другая система"):target->second.name)+
             L" · в пути "+std::to_wstring(progress)+L"%";
     }
     if(lineage.settlements && p.count){
         if(world.playerFounded){
-            const auto descendant=std::find_if(atlas.begin(),atlas.end(),[&](const auto& entry){
+            const auto descendant=std::find_if(worldsByPlanetId.begin(),worldsByPlanetId.end(),[&](const auto& entry){
                 const auto& [id,candidate]=entry;
                 return id!=lineage.founder && candidate.lineage.founder==lineage.founder &&
                     !candidate.destroyed && candidate.population.count;
             });
-            if(descendant!=atlas.end())return L"Колония твоей линии · "+descendant->second.name+L".";
+            if(descendant!=worldsByPlanetId.end())return L"Колония твоей линии · "+descendant->second.name+L".";
         }
         return L"Потомки основали колонию в другой системе.";
     }
-    if(!p.count)return canIntroduce(world,true)?L"Атлас · Посей клетки или подсели наземный вид.":
-        L"Атлас · Добавь воды для клеток или подсели наземный вид.";
+    if(!p.count)return canIntroduce(world,true)?L"Посей клетки или подсели наземный вид.":
+        L"Добавь воды для клеток или подсели наземный вид.";
     auto conditions=world.climate;
     if(lineage.stage==Stage::Cell)conditions.atmosphere=std::max(conditions.atmosphere,.56f);
     const auto bonus=lineage.fromCell && lineage.stage<Stage::Civilization?0u:std::min(4u,lineage.exchanges);
@@ -161,9 +161,9 @@ void refresh(SpaceContext context){
     view.playing=playing;
     view.universe=universeOpen;
     view.section=universeOpen?L"КАРТА ВСЕЛЕННОЙ":L"ЗАРОЖДЕНИЕ ЖИЗНИ";
-    view.enabled[size_t(AtlasAction::Toggle)]=true;
+    view.enabled[size_t(UniverseAction::Toggle)]=true;
     if(!open)return;
-    const auto allow=[](AtlasAction action,bool enabled){view.enabled[size_t(action)]=enabled;};
+    const auto allow=[](UniverseAction action,bool enabled){view.enabled[size_t(action)]=enabled;};
     auto* record=selectedRecord();
     const World* stored=selectedWorld();
     const bool map=context==SpaceContext::Galaxy;
@@ -202,16 +202,16 @@ void refresh(SpaceContext context){
             L"Радиус "+std::to_wstring(int(std::lround(draft.radius*57.29578f)))+L"°",L"Сила "+percent(draft.strength)};
         view.location=L"Мазки  "+std::to_wstring(design.brushes.size())+L" / "+std::to_wstring(planet_design::maxBrushes);
         view.outcome=draft.message;
-        constexpr AtlasAction tools[]{AtlasAction::RaiseTerrain,AtlasAction::LowerTerrain,AtlasAction::SmoothTerrain};
+        constexpr UniverseAction tools[]{UniverseAction::RaiseTerrain,UniverseAction::LowerTerrain,UniverseAction::SmoothTerrain};
         view.brush=tools[unsigned(draft.brush)];
-        for(const auto action:{AtlasAction::NamePlanet,AtlasAction::TerrainPrevious,AtlasAction::TerrainNext,
-            AtlasAction::RaiseTerrain,AtlasAction::LowerTerrain,AtlasAction::SmoothTerrain,
-            AtlasAction::Cool,AtlasAction::Warm,AtlasAction::ThinAir,AtlasAction::ThickenAir,
-            AtlasAction::Drain,AtlasAction::AddWater,AtlasAction::BrushSmaller,AtlasAction::BrushLarger,
-            AtlasAction::BrushWeaker,AtlasAction::BrushStronger,AtlasAction::OrbitCloser,AtlasAction::OrbitFarther})
+        for(const auto action:{UniverseAction::NamePlanet,UniverseAction::TerrainPrevious,UniverseAction::TerrainNext,
+            UniverseAction::RaiseTerrain,UniverseAction::LowerTerrain,UniverseAction::SmoothTerrain,
+            UniverseAction::Cool,UniverseAction::Warm,UniverseAction::ThinAir,UniverseAction::ThickenAir,
+            UniverseAction::Drain,UniverseAction::AddWater,UniverseAction::BrushSmaller,UniverseAction::BrushLarger,
+            UniverseAction::BrushWeaker,UniverseAction::BrushStronger,UniverseAction::OrbitCloser,UniverseAction::OrbitFarther})
             allow(action,true);
-        allow(AtlasAction::CommitPlanet,design.name.find_first_not_of(L" \t")!=std::wstring::npos);
-        allow(AtlasAction::UndoBrush,!draft.strokeStarts.empty());
+        allow(UniverseAction::CommitPlanet,design.name.find_first_not_of(L" \t")!=std::wstring::npos);
+        allow(UniverseAction::UndoBrush,!draft.strokeStarts.empty());
         return;
     }
     const bool surface=context==SpaceContext::Planet;
@@ -224,7 +224,7 @@ void refresh(SpaceContext context){
         view.location=L"Спуск на поверхность";
         view.title=world?world->name:L"Выбранная планета";
         view.outcome=L"Spore загружает выбранную планету…";
-        view.enabled[size_t(AtlasAction::Toggle)]=false;
+        view.enabled[size_t(UniverseAction::Toggle)]=false;
         return;
     }
     if(surfaceToolPending()){
@@ -232,7 +232,7 @@ void refresh(SpaceContext context){
         view.title=world?world->name:L"Выбранная планета";
         view.staffPending=true;
         view.staffProgress=int(galaxy_stage::staffProgress(GetTickCount64(),staffStarted,staffStarted+staffPresentationMs));
-        view.enabled[size_t(AtlasAction::Toggle)]=false;
+        view.enabled[size_t(UniverseAction::Toggle)]=false;
         return;
     }
     view.location=map?L"Звёздная карта":surface && world && world->lineage.stage==evolution::Stage::Cell?
@@ -245,60 +245,60 @@ void refresh(SpaceContext context){
     }
     const bool multiple=universeOpen?galaxies.size()>1:!surface &&
         (map?nearbyStars.size()>1:worlds.size()>1);
-    allow(AtlasAction::Previous,multiple);
-    allow(AtlasAction::Next,multiple);
+    allow(UniverseAction::Previous,multiple);
+    allow(UniverseAction::Next,multiple);
     const bool landable=record && rocky(*record);
     const bool canEdit=!map && !surface && world && landable && !saveBlocked;
     const bool canTerraform=!map && (!surface || borrowedSurface) && world && landable && !saveBlocked &&
         !liftDeadline;
     if(!canTerraform)terraforming=false;
     view.terraforming=terraforming;
-    allow(AtlasAction::PlanetInventory,!map && !viewingColony && record && !liftDeadline);
-    allow(AtlasAction::Terraform,canTerraform);
-    allow(AtlasAction::FreeCamera,borrowedSurface && surface && !terraforming && !liftDeadline);
+    allow(UniverseAction::PlanetInventory,!map && !viewingColony && record && !liftDeadline);
+    allow(UniverseAction::Terraform,canTerraform);
+    allow(UniverseAction::FreeCamera,borrowedSurface && surface && !terraforming && !liftDeadline);
     view.freeCamera=surfaceFlight?L"Обзор планеты":L"Свободная камера";
-    allow(AtlasAction::StaffOfLife,canTerraform && terraforming);
-    allow(AtlasAction::PlanetBuster,canTerraform && terraforming);
-    allow(AtlasAction::NewPlanet,context==SpaceContext::SolarSystem && !viewingColony && !saveBlocked && !liftDeadline);
+    allow(UniverseAction::StaffOfLife,canTerraform && terraforming);
+    allow(UniverseAction::PlanetBuster,canTerraform && terraforming);
+    allow(UniverseAction::NewPlanet,context==SpaceContext::SolarSystem && !viewingColony && !saveBlocked && !liftDeadline);
     if(terraforming){
         const auto percent=[](float value){return std::to_wstring(int(std::lround(value*100.f)))+L"%";};
         view.terrain={L"Температура  "+percent(world->climate.temperature),
             L"Атмосфера  "+percent(world->climate.atmosphere),L"Вода  "+percent(world->water)};
-        allow(AtlasAction::Cool,world->climate.temperature>0.f);allow(AtlasAction::Warm,world->climate.temperature<1.f);
-        allow(AtlasAction::ThinAir,world->climate.atmosphere>0.f);allow(AtlasAction::ThickenAir,world->climate.atmosphere<1.f);
-        allow(AtlasAction::Drain,world->water>0.f);allow(AtlasAction::AddWater,world->water<1.f);
+        allow(UniverseAction::Cool,world->climate.temperature>0.f);allow(UniverseAction::Warm,world->climate.temperature<1.f);
+        allow(UniverseAction::ThinAir,world->climate.atmosphere>0.f);allow(UniverseAction::ThickenAir,world->climate.atmosphere<1.f);
+        allow(UniverseAction::Drain,world->water>0.f);allow(UniverseAction::AddWater,world->water<1.f);
     }
-    allow(AtlasAction::Observe,map || (!surface && landable));
+    allow(UniverseAction::Observe,map || (!surface && landable));
     view.observe=universeOpen?L"Назад к звёздам":map?L"Во Вселенную":landable?L"К поверхности":L"";
-    allow(AtlasAction::Summary,map);
+    allow(UniverseAction::Summary,map);
     if(viewingColony)view.observe.clear();
     else if(!map && !surface && world && world->population.count && world->lineage.stage==evolution::Stage::Cell){
-        allow(AtlasAction::Observe,true);
+        allow(UniverseAction::Observe,true);
         view.observe=L"Рассмотреть клетки";
     }
     if(borrowedSurface && surface){
-        allow(AtlasAction::Observe,!liftDeadline);
+        allow(UniverseAction::Observe,!liftDeadline);
         view.observe=(focusingCreature() || galaxy_wildlife_view::cameraActive() ||
             (populationView && galaxy_surface::cameraActive()))?L"Общий вид":L"К существам";
-        allow(AtlasAction::Settlement,!terraforming && !liftDeadline &&
+        allow(UniverseAction::Settlement,!terraforming && !liftDeadline &&
             record && record->mTechLevel>=Simulator::TechLevel::Tribe);
     }
-    allow(AtlasAction::NewGalaxy,universeOpen && !saveBlocked && !galaxyRoots.empty() && galaxies.size()<galaxySaveCapacity);
-    allow(AtlasAction::SaveAtlas,!saveBlocked && !landingTarget && !liftDeadline);
-    allow(AtlasAction::SowCell,canEdit && !terraforming && canIntroduce(*world,true));
-    allow(AtlasAction::Scale,!liftDeadline && (universeOpen || !map || starIndex<nearbyStars.size()));
+    allow(UniverseAction::NewGalaxy,universeOpen && !saveBlocked && !galaxyRoots.empty() && galaxies.size()<galaxySaveCapacity);
+    allow(UniverseAction::SaveCampaign,!saveBlocked && !landingTarget && !liftDeadline);
+    allow(UniverseAction::SowCell,canEdit && !terraforming && canIntroduce(*world,true));
+    allow(UniverseAction::Scale,!liftDeadline && (universeOpen || !map || starIndex<nearbyStars.size()));
     view.scale=universeOpen?L"Открыть галактику":surface?L"На орбиту":map?L"Открыть систему":L"К звёздам";
-    allow(AtlasAction::EditSpecies,canEdit && !terraforming && canIntroduce(*world,false));
-    allow(AtlasAction::Seed,canEdit && !terraforming && species.instanceID && canIntroduce(*world,false));
-    allow(AtlasAction::ObserveOcean,!map && !surface && !terraforming && world &&
+    allow(UniverseAction::EditSpecies,canEdit && !terraforming && canIntroduce(*world,false));
+    allow(UniverseAction::Seed,canEdit && !terraforming && species.instanceID && canIntroduce(*world,false));
+    allow(UniverseAction::ObserveOcean,!map && !surface && !terraforming && world &&
         world->lineage.stage!=evolution::Stage::Cell && selection::leader(world->ecosystem,true));
     unsigned space=0;
     const World* selfSufficient=nullptr;
-    for(const auto& [key,catalogued]:atlas){
+    for(const auto& [key,catalogued]:worldsByPlanetId){
         space+=unsigned(catalogued.population.count && catalogued.lineage.stage==evolution::Stage::Space);
         if(evolution::independentColony(catalogued.lineage,catalogued.playerFounded))selfSufficient=&catalogued;
     }
-    allow(AtlasAction::Play,!saveBlocked);
+    allow(UniverseAction::Play,!saveBlocked);
     if(!map && world && world->foodWeb && !terraforming){
         const auto& web=*world->foodWeb;
         view.wildlifeCensus=L"Корм: "+std::to_wstring(web.plants)+L" · Травоядные: "+
@@ -351,7 +351,7 @@ void refresh(SpaceContext context){
             view.outcome+=(view.outcome.empty()?std::wstring():std::wstring(L"\n"))+L"Этап популяции: "+stageName(world->lineage.stage)+L" · "+
                 census(*world);
         else if(world && world->species.instanceID)
-            view.outcome+=L"\nАтлас: популяция исчезла · "+census(*world);
+            view.outcome+=L"\nПопуляция исчезла · "+census(*world);
         if(world && abandonedSettlement(*world,*record))
             view.outcome=std::wstring(nativeStage(*record)>=evolution::Stage::Civilization?
                 L"Заброшенный город":L"Заброшенное поселение")+
@@ -402,7 +402,7 @@ void refresh(SpaceContext context){
     else if(map && !regionalNotice.empty())view.outcome=regionalNotice;
     else if(map)
         if(const auto link=regionalContact(activeGalaxy))
-            view.outcome=L"Обмен исследованиями · "+atlas.at(link->first).name+L" и "+atlas.at(link->second).name+L".";
+            view.outcome=L"Обмен исследованиями · "+worldsByPlanetId.at(link->first).name+L" и "+worldsByPlanetId.at(link->second).name+L".";
     if(!map && landable && world)view.milestone=planetGoal(*world);
     else if(!record || map)view.milestone=selfSufficient?L"Самостоятельная жизнь. Потомки с "+
         selfSufficient->name+L" основали колонию.":L"Посей жизнь и помоги её потомкам заселить другой мир.";
@@ -417,7 +417,7 @@ void refresh(SpaceContext context){
         const auto aquatic=selection::population(world->ecosystem,true);
         const auto land=selection::population(world->ecosystem,false);
         const auto* surfaceRecord=selectedRecord();
-        allow(AtlasAction::Observe,surfaceRecord && rocky(*surfaceRecord) && land>0);
+        allow(UniverseAction::Observe,surfaceRecord && rocky(*surfaceRecord) && land>0);
         view.outcome=L"Клетки: "+std::to_wstring(aquatic)+L" · "+std::to_wstring(selection::living(world->ecosystem,true))+
             L" линий\nПитательные вещества: "+std::to_wstring(world->oceanFood)+
             L" · съедено "+std::to_wstring(world->oceanMeal);
@@ -437,7 +437,7 @@ void refresh(SpaceContext context){
     }
     if(!saveBlocked && observedPlanet && observedPlanet==selected && !terraforming && !liftDeadline){
         const bool resident=observedResident && surface && borrowedSurface && nativeCreature(*observedResident);
-        allow(AtlasAction::EditObserved,editableObservedBranch() || resident);
+        allow(UniverseAction::EditObserved,editableObservedBranch() || resident);
     }
     if(world && world->staffOfLife &&
        galaxy_planet_native::terrascore(world->climate.atmosphere,world->climate.temperature)>=staffTScore)
@@ -449,7 +449,7 @@ void refresh(SpaceContext context){
         noticeExpires=now+noticeDurationMs;
     }
     if(now>=noticeExpires){notice.clear();lastNotice.clear();}
-    if(saveBlocked)view.outcome=L"Атлас недоступен: файл сохранения не удалось прочитать.";
+    if(saveBlocked)view.outcome=L"Не удалось прочитать сохранение. Запись отключена.";
     else if(!notice.empty()){
         if(viewingColony){
             if(notice==L"Одна из океанских линий вышла на сушу.")view.milestone=notice;
@@ -459,7 +459,7 @@ void refresh(SpaceContext context){
     }
     if(terraforming && record && !surface && notice.empty())
         view.milestone=L"Посох Жизни применится после посадки. Уничтожение — с орбиты.";
-    if(overlay==season_view::AtlasOverlay::PlanetInventory && record && inventoryWorld==record->mKey.internalValue){
+    if(overlay==season_view::UniverseOverlay::PlanetInventory && record && inventoryWorld==record->mKey.internalValue){
         constexpr auto pageSize=season_view::planetInventoryPageSize;
         const size_t pages=std::max(size_t(1),(planetInventory.size()+pageSize-1)/pageSize);
         const bool library=inventoryTab==InventoryTab::Library;
@@ -482,12 +482,12 @@ void refresh(SpaceContext context){
         if(world && world->foodWeb && inventoryTab==InventoryTab::Ecology)
             view.details+=L" · запасы "+std::to_wstring(world->foodWeb->supplies)+L"/"+std::to_wstring(food::maximumSupplies);
         if(inventoryTab==InventoryTab::Colonies){
-            const auto founder=world?atlas.find(world->lineage.founder):atlas.end();
-            view.details=founder==atlas.end()?L"Исходный мир неизвестен":L"Исходный мир: "+founder->second.name;
+            const auto founder=world?worldsByPlanetId.find(world->lineage.founder):worldsByPlanetId.end();
+            view.details=founder==worldsByPlanetId.end()?L"Исходный мир неизвестен":L"Исходный мир: "+founder->second.name;
             view.milestone=L"Ветви показывают колонии одной линии.";
         }
         if(planetInventory.empty())view.inventory.front().name=library?L"Нет доступных видов. Можно создать свой.":
-            inventoryTab==InventoryTab::Colonies?L"В Атласе пока нет колоний этой линии.":
+            inventoryTab==InventoryTab::Colonies?L"У этой линии пока нет колоний.":
             inventoryTab==InventoryTab::Journal?
             L"В журнале этого мира пока нет событий.":L"Зарегистрированных видов и поселений нет.";
         for(size_t row=0;row<pageSize && inventoryPage*pageSize+row<planetInventory.size();++row){
@@ -504,13 +504,13 @@ void refresh(SpaceContext context){
             shown.find=actions.secondary.label;
         }
         view.outcome=pages>1?std::to_wstring(inventoryPage+1)+L" / "+std::to_wstring(pages):L"";
-        allow(AtlasAction::Previous,inventoryPage>0);
-        allow(AtlasAction::Next,inventoryPage+1<pages);
-        allow(AtlasAction::InventoryCancelPreview,inventoryPreview.has_value());
-        allow(AtlasAction::InventoryIntroduce,!library && !saveBlocked && context==SpaceContext::SolarSystem && rocky(*record));
-        allow(AtlasAction::InventoryCreateSpecies,library && !saveBlocked);
+        allow(UniverseAction::Previous,inventoryPage>0);
+        allow(UniverseAction::Next,inventoryPage+1<pages);
+        allow(UniverseAction::InventoryCancelPreview,inventoryPreview.has_value());
+        allow(UniverseAction::InventoryIntroduce,!library && !saveBlocked && context==SpaceContext::SolarSystem && rocky(*record));
+        allow(UniverseAction::InventoryCreateSpecies,library && !saveBlocked);
     }
-    if(overlay==season_view::AtlasOverlay::Summary){
+    if(overlay==season_view::UniverseOverlay::Summary){
         const auto id=universeOpen && universeSelection<galaxies.size()?galaxies[universeSelection].root:activeGalaxy;
         const auto* star=!universeOpen && starIndex<nearbyStars.size()?nearbyStars[starIndex].get():nullptr;
         view.details=mapSummary(id,star);

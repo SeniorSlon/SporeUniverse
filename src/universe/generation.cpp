@@ -114,7 +114,7 @@ void cancelIdleShipment(World& world){
 }
 void advance(){
     const bool discovered=surveyNextSystem();
-    if(std::none_of(atlas.begin(),atlas.end(),[](const auto& entry){
+    if(std::none_of(worldsByPlanetId.begin(),worldsByPlanetId.end(),[](const auto& entry){
         const auto& world=entry.second;
         return world.flight || (!world.destroyed && (world.population.count || world.foodWeb ||
             world.society.shipment.cargo!=society::Cargo::None ||
@@ -127,7 +127,7 @@ void advance(){
     std::wstring event;
     std::optional<unsigned> visualEvolution;
     bool emergedInView=false,extinctInView=false,returnedToOcean=false;
-    for(auto& [key,world]:atlas){
+    for(auto& [key,world]:worldsByPlanetId){
         if(world.destroyed)continue;
         world.oceanEvent.clear();
         if(world.foodWeb){
@@ -276,7 +276,7 @@ void advance(){
         world.lastPopulationChange=int(p.count)-int(previousPopulation);
         ++world.generation;
         if(evolved){
-            publishEvent(world,std::wstring(L"В Атласе достигнут этап «")+stageName(world.lineage.stage)+L"».");
+            publishEvent(world,std::wstring(L"Достигнут этап «")+stageName(world.lineage.stage)+L"».");
             if(selected==key)event=world.name+L" · "+stageName(world.lineage.stage);
             else if(world.galaxy==activeGalaxy)regionalNotice=world.name+L" · "+stageName(world.lineage.stage);
             if(world.lineage.stage==evolution::Stage::Creature){
@@ -288,12 +288,12 @@ void advance(){
         cancelIdleShipment(world);
     }
     expedition::Routes routes;
-    for(auto& [origin,first]:atlas){
+    for(auto& [origin,first]:worldsByPlanetId){
         if(!first.flight)continue;
         const auto id=first.flight->destination;
-        const auto target=atlas.find(id);
+        const auto target=worldsByPlanetId.find(id);
         const auto outcome=routes.resume(first,leadingPopulation(first),
-            target==atlas.end()?nullptr:&target->second,availableFlora);
+            target==worldsByPlanetId.end()?nullptr:&target->second,availableFlora);
         using expedition::Outcome;
         if(outcome==Outcome::Travelling)continue;
         if(outcome!=Outcome::Settled && outcome!=Outcome::AtmospherePrepared){
@@ -301,7 +301,7 @@ void advance(){
                 outcome==Outcome::TargetLost?L"Экспедиция отменена · цель недоступна.":
                 L"Экспедиция отменена · условия на "+target->second.name+L" изменились.";
             publishEvent(first,cancelled);
-            if(target!=atlas.end())publishEvent(target->second,cancelled);
+            if(target!=worldsByPlanetId.end())publishEvent(target->second,cancelled);
             if(first.galaxy==activeGalaxy)regionalNotice=cancelled;
             trace("atlas-expedition-aborted");
             continue;
@@ -315,22 +315,22 @@ void advance(){
         if(first.galaxy==activeGalaxy)regionalNotice=expansion;
         if(selected==origin || selected==id)event=expansion;
         if(prepared)trace("atlas-expedition-atmosphere-prepared");
-        const auto founder=atlas.find(first.lineage.founder);
-        if(founder!=atlas.end() && founder->second.playerFounded)trace("atlas-player-lineage-expanded");
+        const auto founder=worldsByPlanetId.find(first.lineage.founder);
+        if(founder!=worldsByPlanetId.end() && founder->second.playerFounded)trace("atlas-player-lineage-expanded");
         trace("atlas-autonomous-colony");
     }
-    auto a=diplomacyCursor?atlas.upper_bound(*diplomacyCursor):atlas.begin();
-    size_t remaining=atlas.size();
+    auto a=diplomacyCursor?worldsByPlanetId.upper_bound(*diplomacyCursor):worldsByPlanetId.begin();
+    size_t remaining=worldsByPlanetId.size();
     unsigned processed=0;
     for(;remaining && processed<diplomacyBudget;--remaining,++a){
-        if(a==atlas.end())a=atlas.begin();
+        if(a==worldsByPlanetId.end())a=worldsByPlanetId.begin();
         diplomacyCursor=a->first;
         auto& first=a->second;
         if(first.destroyed || first.lineage.stage!=evolution::Stage::Space || !first.population.count)continue;
         ++processed;
-        auto closest=atlas.end();
+        auto closest=worldsByPlanetId.end();
         float distance=std::numeric_limits<float>::infinity();
-        for(auto b=atlas.begin();b!=atlas.end();++b){
+        for(auto b=worldsByPlanetId.begin();b!=worldsByPlanetId.end();++b){
             auto& second=b->second;
             if(second.destroyed || !evolution::localContact(first.lineage,second.lineage,leadingPopulation(first),leadingPopulation(second),
                 systemID(a->first),systemID(b->first),first.galaxy==second.galaxy))continue;
@@ -339,7 +339,7 @@ void advance(){
             const auto candidate=systemDistanceSquared(a->first,b->first);
             if(candidate<distance){distance=candidate;closest=b;}
         }
-        if(closest!=atlas.end()){
+        if(closest!=worldsByPlanetId.end()){
             auto& second=closest->second;
             const auto pair=std::minmax(first.lineage.founder,second.lineage.founder);
             contacts.emplace(pair.first,pair.second);
@@ -350,9 +350,9 @@ void advance(){
             if(first.galaxy==activeGalaxy)regionalNotice=exchange;
             trace("atlas-local-contact");
         }
-        if(const auto destination=routes.launch(a->first,first,leadingPopulation(first),atlas,
+        if(const auto destination=routes.launch(a->first,first,leadingPopulation(first),worldsByPlanetId,
                                                 availableFlora,systemDistanceSquared)){
-            auto& world=atlas.at(*destination);
+            auto& world=worldsByPlanetId.at(*destination);
             const auto departure=L"Экспедиция из "+first.name+L" направилась к "+world.name+L".";
             publishEvent(first,departure);
             publishEvent(world,departure);

@@ -27,12 +27,12 @@ class Routes {
 public:
     template<class World,class Flora,class Distance>
     std::optional<uint32_t> launch(uint32_t origin,World& source,unsigned population,
-                                   const std::map<uint32_t,World>& atlas,Flora flora,Distance distance){
+                                   const std::map<uint32_t,World>& worldsByPlanetId,Flora flora,Distance distance){
         using namespace galaxy_evolution;
         if(source.destroyed || source.lineage.stage!=Stage::Space || source.flight ||
            source.lineage.settlements || population<settlementPopulation)return {};
         DestinationChoice choice;
-        for(const auto& [id,world]:atlas){
+        for(const auto& [id,world]:worldsByPlanetId){
             const auto climate=plan(source,population,world,flora,incoming.count(id)!=0,systemID(id)==systemID(origin));
             if(climate)choice.consider(id,climate->atmosphere>world.climate.atmosphere,distance(origin,id));
         }

@@ -54,9 +54,9 @@ void applyFaunaRoster(cPlanetRecord& record,const World& world){
 }
 bool rocky(const cPlanetRecord& record){
     using Simulator::PlanetType;
-    const auto world=atlas.find(record.mKey.internalValue);
+    const auto world=worldsByPlanetId.find(record.mKey.internalValue);
     return record.mType>=PlanetType::T0 && record.mType<=PlanetType::T3 && !record.IsDestroyed() &&
-        (world==atlas.end() || !world->second.destroyed);
+        (world==worldsByPlanetId.end() || !world->second.destroyed);
 }
 void markNativeDestroyed(cPlanetRecord& record){
     // Spore still uses a home record to resume the native save behind this stage.
@@ -65,8 +65,8 @@ void markNativeDestroyed(cPlanetRecord& record){
     if(!home || record.mKey!=home->mKey)record.mFlags|=Simulator::kPlanetFlagIsDestroyed;
 }
 bool observedRocky(cPlanetRecord& record){
-    const auto world=atlas.find(record.mKey.internalValue);
-    if(world!=atlas.end() && world->second.destroyed)markNativeDestroyed(record);
+    const auto world=worldsByPlanetId.find(record.mKey.internalValue);
+    if(world!=worldsByPlanetId.end() && world->second.destroyed)markNativeDestroyed(record);
     return rocky(record);
 }
 std::wstring worldName(const cPlanetRecord& record){
@@ -95,7 +95,7 @@ void destroyOrbitalPlanet(uint32_t target){
         auto& record=*planet->mpPlanetRecord;
         if(!rocky(record))break;
 
-        auto [entry,inserted]=atlas.try_emplace(target,snapshot(record));
+        auto [entry,inserted]=worldsByPlanetId.try_emplace(target,snapshot(record));
         auto previous=entry->second;
         auto& world=entry->second;
         if(world.population.count || (world.foodWeb && (world.foodWeb->herbivores || world.foodWeb->predators)))
@@ -111,7 +111,7 @@ void destroyOrbitalPlanet(uint32_t target){
         world.provisionalWildlifeGround=false;
         world.staffOfLife=false;
         if(!save()){
-            if(inserted)atlas.erase(entry);
+            if(inserted)worldsByPlanetId.erase(entry);
             else world=std::move(previous);
             return;
         }
@@ -142,8 +142,8 @@ void findWorlds(SpaceContext context){
             auto* record=planet->mpPlanetRecord.get();
             if(observedRocky(*record) || (record->mType==Simulator::PlanetType::GasGiant && !record->IsDestroyed()))
                 worlds.push_back({record->mKey.internalValue,record});
-            else if(const auto world=atlas.find(record->mKey.internalValue);
-                world!=atlas.end() && world->second.destroyed &&
+            else if(const auto world=worldsByPlanetId.find(record->mKey.internalValue);
+                world!=worldsByPlanetId.end() && world->second.destroyed &&
                 planet->mGraphicRepresentationMode!=Simulator::PlanetRepresentationMode::Nothing)
                 planet->SetRepresentationMode(Simulator::PlanetRepresentationMode::Nothing);
         }
@@ -159,16 +159,16 @@ cPlanetRecord* selectedRecord(){
 }
 const World* selectedWorld(){
     if(!selected)return nullptr;
-    const auto item=atlas.find(*selected);
-    return item==atlas.end()?nullptr:&item->second;
+    const auto item=worldsByPlanetId.find(*selected);
+    return item==worldsByPlanetId.end()?nullptr:&item->second;
 }
 World* editWorld(){
     if(!selected || saveBlocked)return nullptr;
-    const auto item=atlas.find(*selected);
-    if(item!=atlas.end())return &item->second;
+    const auto item=worldsByPlanetId.find(*selected);
+    if(item!=worldsByPlanetId.end())return &item->second;
     auto* record=selectedRecord();
     if(!record || !rocky(*record))return nullptr;
-    return &atlas.emplace(*selected,snapshot(*record)).first->second;
+    return &worldsByPlanetId.emplace(*selected,snapshot(*record)).first->second;
 }
 std::wstring assetName(const ResourceKey& key,const wchar_t* unnamed){
     cAssetMetadataPtr metadata;
@@ -228,7 +228,7 @@ bool abandonedSettlement(const World& world,const cPlanetRecord& record){
     if(record.mbHomeWorld)return false;
     const auto stage=nativeStage(record);
     const bool city=stage>=Stage::Civilization;
-    const bool owned=city?(world.builtAtlasCity || world.builtAtlasTribe):stage==Stage::Tribe && world.builtAtlasTribe;
+    const bool owned=city?(world.builtUniverseCity || world.builtUniverseTribe):stage==Stage::Tribe && world.builtUniverseTribe;
     return galaxy_stage::settlementAbandoned(owned,world.population.count,world.lineage.stage,
         city?Stage::Civilization:Stage::Tribe);
 }
@@ -240,8 +240,8 @@ void updateSettlementVisibility(bool restore){
         hiddenSettlementPlanet=planet;
     }
     if(!record)return;
-    const auto world=atlas.find(*planet);
-    const bool hide=!restore && world!=atlas.end() && abandonedSettlement(world->second,*record);
+    const auto world=worldsByPlanetId.find(*planet);
+    const bool hide=!restore && world!=worldsByPlanetId.end() && abandonedSettlement(world->second,*record);
     if(!hide && hiddenSettlementModels.empty())return;
     const bool city=nativeStage(*record)>=evolution::Stage::Civilization;
     std::set<Graphics::Model*> hiddenThisFrame;
@@ -307,7 +307,7 @@ bool focusManagedWildlife(const World& world,const ResourceKey& key){
 }
 bool catalogueWorld(cPlanetRecord& record,uint32_t galaxy){
     const auto key=record.mKey.internalValue;
-    if(atlas.count(key))return false;
+    if(worldsByPlanetId.count(key))return false;
     const auto resident=nativeSpecies(record);
     auto world=snapshot(record);
     world.galaxy=galaxy;
@@ -319,7 +319,7 @@ bool catalogueWorld(cPlanetRecord& record,uint32_t galaxy){
         world.population.count=unsigned(world.lineage.stage)*12u+24u;
         trace("atlas-native-residents-discovered");
     }
-    atlas.emplace(key,std::move(world));
+    worldsByPlanetId.emplace(key,std::move(world));
     return true;
 }
 void discoverResidents(){
