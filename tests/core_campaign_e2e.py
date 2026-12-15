@@ -4,9 +4,11 @@ import _winapi
 from contextlib import ExitStack, contextmanager
 import ctypes
 from ctypes import wintypes
+import hashlib
 from pathlib import Path
 import os
 import msvcrt
+import re
 import shutil
 import subprocess
 import time
@@ -266,10 +268,16 @@ class Run:
     def shot(self):
         return self.canvas.image().resize((960, 540))
 
-    def click(self, x, y):
+    def click(self, x, y, *, atlas_hud=False):
         rect = ctypes.wintypes.RECT()
         ctypes.windll.user32.GetClientRect(self.canvas.hwnd, ctypes.byref(rect))
-        px, py = round(x * rect.right / 960), round(y * rect.bottom / 540)
+        if atlas_hud:
+            # Same centered 1200 x 680 canvas as season_view::Layout.
+            scale = max(.05, min(rect.right / 1200, rect.bottom / 680))
+            px = round(rect.right / 2 + (x - 600) * scale)
+            py = round(rect.bottom / 2 + (y - 340) * scale)
+        else:
+            px, py = round(x * rect.right / 960), round(y * rect.bottom / 540)
         pt = ctypes.wintypes.POINT(px, py)
         ctypes.windll.user32.ClientToScreen(self.canvas.hwnd, ctypes.byref(pt))
         ctypes.windll.user32.SetCursorPos(pt.x, pt.y)
@@ -480,6 +488,66 @@ class Run:
         wait("native history including old Space events and ascension", open_history)
         print(f"Passed for campaign {home}, {len(before)} stars")
 
+    def verify_corrupt_atlas(self, home):
+        save = ATLAS / f"galaxy-stage-{home}.sav"
+        good = save.read_bytes()
+        header, world, remaining = good.split(b"\n", 2)
+        version, count = header.split()
+        if version != b"GALAXY17" or int(count) < 1 or len(world) < 2:
+            raise ValueError("The archived Atlas must contain a GALAXY17 world record")
+        # A native survey can recreate a world with the same ID after a skipped load.
+        name = re.match(rb'([0-9]+) "(?:[^"\\]|\\.)*" ', world)
+        if name is None:
+            raise ValueError("Cannot identify the first archived world")
+        marked_world = name[1] + b' "Atlas recovery E2E" '
+        world = marked_world + world[name.end():]
+        good = b"\n".join((header, world, remaining))
+        save.write_bytes(header + b"\n" + world[:len(world) // 2])
+        digest = hashlib.sha256(save.read_bytes()).hexdigest()
+        print(f"Truncated Atlas SHA-256 {digest}", flush=True)
+
+        def unchanged(step):
+            assert save.is_file(), f"Atlas disappeared {step}"
+            assert hashlib.sha256(save.read_bytes()).hexdigest() == digest, f"Atlas changed {step}"
+
+        atlas_log = ATLAS / "galaxy-atlas.tsv"
+        launch_log = ATLAS / "native-solar-launch.tsv"
+        self.start()
+        self.until("open the damaged Atlas slot", lambda s: s[4:6] == ["1", home])
+        wait("Atlas load refusal", lambda: atlas_log.exists() and "atlas-load-failed" in atlas_log.read_text())
+        time.sleep(.5)
+        self.shot().save(self.output / "atlas-load-error.png")
+        unchanged("on entry")
+
+        self.click(1093, 592, atlas_hud=True)  # Save location on the healthy Atlas HUD.
+        self.click(1097, 41, atlas_hud=True)   # Menu, after the Save click has been processed.
+        wait("Atlas menu", lambda: "atlas-menu-open" in atlas_log.read_text())
+        unchanged("after the Save click")
+        assert "atlas-manual-save" not in atlas_log.read_text()
+        self.click(600, 339, atlas_hud=True)
+        wait("return to main menu", lambda: launch_log.exists() and "native-return-complete" in launch_log.read_text())
+        unchanged("after returning to the main menu")
+        self.stop()
+        unchanged("after closing Spore")
+        shutil.copyfile(save, self.output / "atlas-truncated.sav")
+
+        save.write_bytes(good)
+        shutil.move(atlas_log, self.output / "atlas-damaged-session.tsv")
+        self.start()
+        self.until("reopen the repaired Atlas slot", lambda s: s[4:6] == ["1", home])
+        wait("restored Atlas available", lambda: atlas_log.exists() and "atlas-available" in atlas_log.read_text())
+        assert "atlas-load-failed" not in atlas_log.read_text()
+        assert save.read_bytes() == good, "Restored Atlas changed on reopen"
+        self.shot().save(self.output / "atlas-restored.png")
+        self.click(1093, 592, atlas_hud=True)
+        wait("save the restored Atlas", lambda: "atlas-manual-save" in atlas_log.read_text())
+        saved_header, *saved_lines = save.read_bytes().split(b"\n")
+        saved_count = int(saved_header.split()[1])
+        assert any(line.startswith(marked_world) for line in saved_lines[:saved_count]), (
+            "The marked world is missing after saving the restored Atlas"
+        )
+        print(f"Passed corrupt Atlas regression for campaign {home}", flush=True)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -489,43 +557,53 @@ def main():
                         help="Resume an archived run saved after declining Steve")
     replay.add_argument("--replay-reload", type=Path, metavar="RUN",
                         help="Check only the final reload using a copy of an archived run and its diagnostic DLL")
+    replay.add_argument("--corrupt-atlas", type=Path, metavar="RUN",
+                        help="Check an archived Segeld Atlas with at least one world, using a fresh diagnostic DLL")
     parser.add_argument("--built-probe", action="store_true",
                         help="Use the probe just compiled by release-check.cmd")
     args = parser.parse_args()
     if args.built_probe and (args.replay_reload or args.after_decline):
         parser.error("Checkpoint runs use the DLL from the selected archive")
     fixture = args.fixture.resolve()
-    for item in ["Spore/Games/Game0/Segeld.spo", "history.png"]:
-        if not (fixture / item).is_file():
-            parser.error(f"Missing fixture file: {item}")
+    if args.corrupt_atlas:
+        for name in ("SPORE_ATLAS_CLEAN_RUN", "SPORE_ATLAS_RESUME_PLANET"):
+            if os.environ.get(name):
+                parser.error(f"Unset {name} before testing the archived Atlas")
+    else:
+        for item in ["Spore/Games/Game0/Segeld.spo", "history.png"]:
+            if not (fixture / item).is_file():
+                parser.error(f"Missing fixture file: {item}")
     if running():
         parser.error("Close Spore before starting")
     if not __debug__:
         parser.error("Run with Python assertions enabled")
     (ROOT / "build").mkdir(exist_ok=True)
     with profile_lock():
-        execute(fixture, args.replay_reload or args.after_decline, args.built_probe,
-                after_decline=args.after_decline is not None)
+        execute(fixture, args.replay_reload or args.after_decline or args.corrupt_atlas, args.built_probe,
+                after_decline=args.after_decline is not None, corrupt_atlas=args.corrupt_atlas is not None)
 
 
-def execute(fixture, replay=None, built_probe=False, *, after_decline=False):
+def execute(fixture, replay=None, built_probe=False, *, after_decline=False, corrupt_atlas=False):
     profile = fixture / "Spore"
     atlas = None
     dll = ROOT / "build/LivingPlanet-core-e2e.dll"
-    if replay is None:
+    if replay is None or corrupt_atlas:
         if built_probe:
             if not dll.is_file():
                 raise FileNotFoundError(dll)
         else:
             subprocess.run(["cmd", "/c", "build.cmd", "core-e2e"], cwd=ROOT, check=True)
-    else:
-        profile, atlas, dll = replay / "Spore", replay / "SporeLivingPlanet", replay / "LivingPlanet.dll"
-        before = set((replay / "before.tsv").read_text().splitlines())
+    if replay is not None:
+        if corrupt_atlas:
+            profile, atlas = replay / "Spore", replay / "SporeLivingPlanet"
+        else:
+            profile, atlas, dll = replay / "Spore", replay / "SporeLivingPlanet", replay / "LivingPlanet.dll"
+        before = set() if corrupt_atlas else set((replay / "before.tsv").read_text().splitlines())
         rows = (replay / "session-1.log").read_text().splitlines()
         if not rows or len(rows[0].split()) != 7:
             raise ValueError("Missing campaign identity in the archived session log")
         home = rows[0].split()[5]
-        if (len(before) <= 1000 or not home.isdecimal() or not atlas.is_dir()
+        if ((not corrupt_atlas and len(before) <= 1000) or not home.isdecimal() or not atlas.is_dir()
                 or (not after_decline and not (atlas / f"galaxy-stage-{home}.sav").is_file())
                 or not (profile / "Games/Game0/Segeld.spo").is_file() or not dll.is_file()):
             raise ValueError("Incomplete archived Segeld run for the requested checkpoint")
@@ -537,7 +615,7 @@ def execute(fixture, replay=None, built_probe=False, *, after_decline=False):
         (output / "creations").mkdir()
     else:
         shutil.copytree(replay / "creations", output / "creations")
-        for name in ("before.tsv", "session-1.log"):
+        for name in ("session-1.log",) if corrupt_atlas else ("before.tsv", "session-1.log"):
             shutil.copyfile(replay / name, output / name)
     run = Run(output, fixture)
     with ExitStack() as stack:
@@ -546,7 +624,11 @@ def execute(fixture, replay=None, built_probe=False, *, after_decline=False):
             stack.enter_context(substitute(path, source, output / path.name, launch_stopped=run.launch_stopped))
         (ATLAS / "e2e.flag").touch()
         try:
-            if replay is None:
+            if corrupt_atlas:
+                for name in ("galaxy-atlas.tsv", "native-solar-launch.tsv", "core-command"):
+                    (ATLAS / name).unlink(missing_ok=True)
+                run.verify_corrupt_atlas(home)
+            elif replay is None:
                 run.run()
             elif after_decline:
                 run.after_decline(home, before)
