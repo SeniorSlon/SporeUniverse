@@ -60,6 +60,15 @@ class ReleaseChecks(unittest.TestCase):
         self.assertEqual(entries[0x2F7D0004, 0x03943A3E, 0x92A66262],
                          (ROOT / illustration).read_bytes())
 
+    def test_wrong_mod_and_missing_unreleased_heading(self):
+        self.manifest.write_text(self.template.replace("LivingPlanetStage", "Other"), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "LivingPlanetStage"):
+            check(self.root)
+        self.set_version("4.8.43")
+        self.notes.write_text("## 4.8.43", encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "Missing unreleased"):
+            check(self.root)
+
     def test_missing_prerequisite(self):
         self.manifest.write_text(self.template.replace("<prerequisite>LivingPlanet.dll</prerequisite>", ""),
                                  encoding="utf8")
@@ -122,6 +131,17 @@ class ReleaseChecks(unittest.TestCase):
             check(self.root, package=self.package)
 
 class CandidateCheckout(unittest.TestCase):
+    def test_candidate_stops_if_revision_changes_during_build(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(check_release, "ROOT", Path(tmp)):
+            (Path(tmp) / "build").mkdir()
+            (Path(tmp) / "build/LivingPlanet.dll").write_bytes(b"candidate")
+            with patch.object(check_release, "candidate_revision", side_effect=["base", "new"]), \
+                    patch.object(subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "Revision changed"):
+                    check_release.build_candidate()
+                run.assert_called_once_with(["cmd", "/c", "build.cmd", "release", "dll-only"],
+                                            cwd=Path(tmp), check=True)
+
     def test_checkout_worktree_and_nested_copy(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "Мод"

@@ -1,5 +1,6 @@
 """Local Steve encounter regression on the Segeld fixture (Windows)."""
 import argparse
+from e2e import checkpoint, probe_option
 import _winapi
 from contextlib import ExitStack, contextmanager
 import ctypes
@@ -77,6 +78,8 @@ def substitute(path, source, archive, *, launch_stopped):
             shutil.copytree(source, path)
         else:
             shutil.copyfile(source, path)
+            if path.name == "LivingPlanet.dll":
+                print("E2E-DLL", hashlib.sha256(path.read_bytes()).hexdigest(), flush=True)
         yield
     finally:
         if not launch_stopped() or running():
@@ -405,6 +408,7 @@ class Run:
         self.until("early exit", lambda s: s[:5] == ["map", "1", "0", "0", "0"])
         time.sleep(2)
         assert self.state()[3:5] == ["0", "0"], "premature invitation"
+        checkpoint("core.early-exit")
         self.enter()
         self.click(480, 270)
         self.until("stock cinematic", lambda s: s[2] == "1" and s[3] == "0")
@@ -421,6 +425,7 @@ class Run:
         self.canvas.tap("3")
         self.until("decline", lambda s: s[3:5] == ["0", "0"])
         self.until("Steve awarded usable Staff of Life", lambda s: s[6] and int(s[6]) > 0)
+        checkpoint("core.decline")
         def flight_controls():
             im = self.shot()
             if self.state()[2] == "0" and im.getpixel((38, 530))[2] > 100:
@@ -455,6 +460,7 @@ class Run:
         for _ in range(3):
             self.canvas.tap("ENTER")
         self.until("Universe stage", lambda s: s[4] == "1" and s[5] == home)
+        checkpoint("core.accept")
         time.sleep(1)
         self.click(870, 471)
         wait("atlas checkpoint", lambda: (ATLAS / f"galaxy-stage-{home}.sav").exists())
@@ -486,6 +492,7 @@ class Run:
             time.sleep(1)
             return False
         wait("native history including old Space events and ascension", open_history)
+        checkpoint("core.reload")
         print(f"Passed for campaign {home}, {len(before)} stars")
 
     def verify_corrupt_atlas(self, home):
@@ -529,6 +536,7 @@ class Run:
         unchanged("after returning to the main menu")
         self.stop()
         unchanged("after closing Spore")
+        checkpoint("save.refusal")
         shutil.copyfile(save, self.output / "atlas-truncated.sav")
 
         save.write_bytes(good)
@@ -547,6 +555,7 @@ class Run:
             "The marked world is missing after saving the restored Atlas"
         )
         print(f"Passed corrupt Atlas regression for campaign {home}", flush=True)
+        checkpoint("save.restored")
 
 
 def main():
@@ -559,8 +568,7 @@ def main():
                         help="Check only the final reload using a copy of an archived run and its diagnostic DLL")
     replay.add_argument("--corrupt-atlas", type=Path, metavar="RUN",
                         help="Check an archived Segeld Atlas with at least one world, using a fresh diagnostic DLL")
-    parser.add_argument("--built-probe", action="store_true",
-                        help="Use the probe just compiled by release-check.cmd")
+    probe_option(parser)
     args = parser.parse_args()
     if args.built_probe and (args.replay_reload or args.after_decline):
         parser.error("Checkpoint runs use the DLL from the selected archive")
@@ -586,7 +594,7 @@ def main():
 def execute(fixture, replay=None, built_probe=False, *, after_decline=False, corrupt_atlas=False):
     profile = fixture / "Spore"
     atlas = None
-    dll = ROOT / "build/LivingPlanet-core-e2e.dll"
+    dll = built_probe if isinstance(built_probe, Path) else ROOT / "build/LivingPlanet-core-e2e.dll"
     if replay is None or corrupt_atlas:
         if built_probe:
             if not dll.is_file():
@@ -647,3 +655,4 @@ def execute(fixture, replay=None, built_probe=False, *, after_decline=False, cor
 
 if __name__ == "__main__":
     main()
+    checkpoint("driver.complete")

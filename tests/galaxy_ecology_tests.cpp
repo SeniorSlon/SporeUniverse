@@ -185,6 +185,18 @@ void herdTransferTests(){
         restored.animals[3].species==targetSpecies && restored.animals[3].age==expected.age);
 }
 
+void foragingTests(){
+    unsigned plants=3;
+    const auto emptyHerd=food::forage(plants,0);
+    assert(!emptyHerd.eaten && !emptyHerd.deaths && plants==3);
+    const auto fed=food::forage(plants,13);
+    assert(fed.eaten==2 && !fed.deaths && plants==1);
+    const auto shortage=food::forage(plants,19);
+    assert(shortage.eaten==1 && shortage.deaths==2 && !plants);
+    const auto starving=food::forage(plants,6);
+    assert(!starving.eaten && starving.deaths==1 && !plants);
+}
+
 void foodWebTests(){
     constexpr food::Conditions fertile{{.5f,.65f},.45f};
     constexpr food::Conditions dry{{.5f,.65f},0.f};
@@ -258,6 +270,7 @@ void foodWebTests(){
 int main(){
     wildlifeTests();
     herdTransferTests();
+    foragingTests();
     foodWebTests();
     assert(!climateChanged({.5f,.5f},{.5f,.5f}));
     assert(climateChanged({.5f,.5f},{.8f,.5f}));

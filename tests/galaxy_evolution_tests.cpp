@@ -66,6 +66,16 @@ int main(){
     const auto sector=galaxy_stage::sectorAt(universe.x,universe.y);
     assert(sector.x>6 && sector.y<0);
     const auto nearby=galaxy_stage::sectorAt(0.f,0.f);
+    const auto limit=galaxy_stage::campaignSectorLimit;
+    assert(galaxy_stage::validCampaignSector({limit,-limit}));
+    assert(galaxy_stage::validCampaignSector({-limit,limit}));
+    assert(!galaxy_stage::validCampaignSector({limit+1,0}));
+    assert(!galaxy_stage::validCampaignSector({-limit-1,0}));
+    assert(!galaxy_stage::validCampaignSector({0,limit+1}));
+    assert(!galaxy_stage::validCampaignSector({0,-limit-1}));
+    assert(galaxy_stage::sectorGalaxyCount(42,nearby)==galaxy_stage::generatedGalaxyCount(42));
+    const auto distantCount=galaxy_stage::sectorGalaxyCount(42,sector);
+    assert(distantCount>=2 && distantCount<=4);
     const auto first=galaxy_stage::galaxyPlace(42,nearby,0);
     const auto again=galaxy_stage::galaxyPlace(42,nearby,0);
     const auto different=galaxy_stage::galaxyPlace(43,nearby,0);

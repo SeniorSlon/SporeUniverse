@@ -1,0 +1,4 @@
+{
+  "season_tests.cpp": ["src/season.cpp"],
+  "season_camera_tests.cpp": ["src/season_camera.cpp"]
+}

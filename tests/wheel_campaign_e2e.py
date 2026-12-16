@@ -1,5 +1,6 @@
 """Exercise the Universe entry from the stock galaxy menu on an isolated profile."""
 import argparse
+from e2e import checkpoint, probe_option
 from contextlib import ExitStack
 from pathlib import Path
 import shutil
@@ -116,6 +117,7 @@ class WheelRun(Run):
         self.until_step("cancel stage wheel", lambda: self.gallery() == ["gallery"])
         assert self.saves("*") == before_wheel, "Cancelling the wheel changed the native galaxy files"
         assert not list(ATLAS.glob("galaxy-stage-*.sav")), "Cancelling the wheel created an Atlas save"
+        checkpoint("wheel.cancel")
 
         self.wheel(free_star)
         self.shot().save(self.output / "wheel-reopened.png")
@@ -163,6 +165,7 @@ class WheelRun(Run):
             return "atlas-available" in events and self.state()[4:6] == ["1", home]
 
         self.until_step("resume the same Atlas home planet", resumed, 180)
+        checkpoint("wheel.reload")
         self.shot().save(self.output / "atlas-reopened.png")
 
         self.restart("universe-reloaded")
@@ -171,13 +174,14 @@ class WheelRun(Run):
         self.until_step("resume the existing Space slot",
                         lambda: self.state()[4:6] == ["0", old_home], 180)
         print(f"Passed for Universe home {home} and existing Space home {old_home}", flush=True)
+        checkpoint("wheel.old-slot")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--free-star", nargs=2, type=int, default=(468, 377), metavar=("X", "Y"))
     parser.add_argument("--existing-star", nargs=2, type=int, default=(747, 257), metavar=("X", "Y"))
-    parser.add_argument("--built-probe", action="store_true", help="Use an already built diagnostic DLL")
+    probe_option(parser)
     parser.add_argument("--output", type=Path, default=ROOT / "build/wheel-e2e",
                         help="Directory for the isolated run archives")
     args = parser.parse_args()
@@ -193,7 +197,7 @@ def main():
     fixture = ROOT / "tests/fixtures/segeld"
     if not args.built_probe:
         subprocess.run(["cmd", "/c", "build.cmd", "core-e2e"], cwd=ROOT, check=True)
-    dll = ROOT / "build/LivingPlanet-core-e2e.dll"
+    dll = args.built_probe or ROOT / "build/LivingPlanet-core-e2e.dll"
     if not dll.is_file():
         parser.error(f"Missing probe: {dll}")
     (output / "creations").mkdir(parents=True)
@@ -221,3 +225,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    checkpoint("driver.complete")

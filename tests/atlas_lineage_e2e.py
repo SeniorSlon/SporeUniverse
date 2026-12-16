@@ -1,9 +1,11 @@
 """Exercise the Atlas lineage in a running Spore instance using an isolated Segeld slot."""
 import argparse
+from e2e import checkpoint, probe_option
 from contextlib import ExitStack
 from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import Path
+import shutil
 import subprocess
 import time
 
@@ -217,6 +219,10 @@ class LineageRun(Run):
                              f.planet == target and f.herd == herd and
                              f.rendered == Stage.CREATURE)
             self.shot().save(self.output / f"surface-return-{label}.png")
+            if label == "cancel":
+                checkpoint("surface.cancel")
+            else:
+                checkpoint("surface.save")
 
     def delayed_landing(self):
         # Only the test DLL reads these flags. The native landing and all UI remain active.
@@ -294,6 +300,7 @@ class LineageRun(Run):
                     self.shot().save(self.output / "water-10.png")
                     set_water(.9)
                     self.shot().save(self.output / "water-90.png")
+                    checkpoint("flood.recovery")
                     set_water(.1)
                     self.hud(1015, 518)
                 else:
@@ -313,6 +320,8 @@ class LineageRun(Run):
             self.event("atlas-stock-surface-orbit-restored", lambda: self.hud(1093, 476))
 
             print(f"Landing {attempt + 1} completed in {time.monotonic() - started:.1f}s (PID {self.canvas.pid})", flush=True)
+
+        checkpoint("landing.repeat")
 
     def resume_emergence(self, target, *, inventory_return=False, surface_editor=False):
         trace = AtlasTrace(ATLAS / "galaxy-atlas.tsv")
@@ -375,12 +384,14 @@ class LineageRun(Run):
         wait("same six species and page after cancellation",
              lambda: page_matches(second, "inventory-restored.png"))
 
+        checkpoint("inventory.return")
         self.hud(695, 120)  # Journal tab.
         wait("journal replaces species rows", lambda: all(
             not same_inventory_text(a, b) for a, b in zip(second[:-1], inventory_page_text(self.shot())[:-1])))
         self.hud(613, 120)
         wait("species tab starts again on its first page",
              lambda: page_matches(first, "inventory-tab-reset.png"))
+        checkpoint("inventory.reset")
         print(f"Inventory restored on planet {target} after cancelling the plant editor", flush=True)
 
     def run(self, prepare=False):
@@ -421,8 +432,10 @@ class LineageRun(Run):
                 time.sleep(.5)
                 self.click(592, 302)
             self.event("atlas-editor-return-no-new-creature", keep_appearance)
+            checkpoint("editor.cancel")
         else:
             self.event("atlas-emergence-appearance-saved", self.edit_descendant, 90)
+            checkpoint("editor.save")
         def living_herd(f):
             return f.planet == target and f.count > 0 and f.herd >= 0 and f.rendered == Stage.CREATURE
         if self.state()[0] == "system" and not living_herd(self.frame()):
@@ -443,6 +456,7 @@ class LineageRun(Run):
         self.event("atlas-stock-surface-orbit-restored", lambda: self.hud(1093, 476))
         self.event("atlas-stock-landing-arrived", lambda: self.hud(935, 476))
         self.await_frame("same herd after second landing", lambda f: living_herd(f) and f.herd == first.herd)
+        checkpoint("herd.reentry")
         self.shot().save(self.output / "03-second-landing.png")
         self.event("atlas-stock-surface-orbit-restored", lambda: self.hud(1093, 476))
         # Observe development from a neighboring planet. Opening the creature
@@ -484,8 +498,8 @@ class LineageRun(Run):
             print(f"{stage.name}: {watched()}", flush=True)
         self.event("atlas-manual-save", lambda: self.hud(1093, 592))
         self.stop()
-        (ATLAS / "lineage-watched.tsv").rename(self.output / "lineage-before-reload.tsv")
-        (ATLAS / "lineage-state.tsv").rename(self.output / "frames-before-reload.tsv")
+        shutil.move(ATLAS / "lineage-watched.tsv", self.output / "lineage-before-reload.tsv")
+        shutil.move(ATLAS / "lineage-state.tsv", self.output / "frames-before-reload.tsv")
         trace = AtlasTrace(ATLAS / "galaxy-atlas.tsv")
         self.start()
         self.until("reloaded same campaign in Atlas", lambda state: state[4] == "1" and state[5] == home)
@@ -503,13 +517,14 @@ class LineageRun(Run):
         self.await_frame("same spacefaring herd after reload", lambda f: f.stage == Stage.SPACE and
                          f.herd == first.herd and f.count > 0)
         wait("founder, herd and appearance after process restart", lambda: reached(Stage.SPACE))
+        checkpoint("lineage.reload")
         self.capture_stage(target, Stage.SPACE, "space-reloaded.png")
         print(f"SPACE after restart: {watched()}", flush=True)
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--built-probe", action="store_true")
+    probe_option(cli)
     modes = cli.add_mutually_exclusive_group()
     modes.add_argument("--prepare-emergence", action="store_true", help="Archive the orbit just before emergence")
     modes.add_argument("--from-emergence", type=Path, metavar="RUN", help="Replay through the occupied nest")
@@ -529,6 +544,8 @@ def main():
     cli.add_argument("--surface-editor", action="store_true",
                      help="After emergence, reopen the land lineage from the surface and cancel, then save")
     args = cli.parse_args()
+    if not __debug__:
+        cli.error("Run with Python assertions enabled")
     if args.inventory_return and (not args.from_emergence or args.keep_default_appearance):
         cli.error("--inventory-return requires --from-emergence and its own editor scenario")
     if args.surface_editor and (not args.from_emergence or args.inventory_return or args.keep_default_appearance):
@@ -572,7 +589,7 @@ def main():
     with ExitStack() as stack:
         stack.enter_context(profile_lock())
         for path, source in ((PROFILE, fixture / "Spore"), (ATLAS, atlas_source),
-                             (KIT / "mLibs/LivingPlanet.dll", ROOT / "build/LivingPlanet-core-e2e.dll")):
+                             (KIT / "mLibs/LivingPlanet.dll", args.built_probe or ROOT / "build/LivingPlanet-core-e2e.dll")):
             stack.enter_context(substitute(path, source, output / path.name, launch_stopped=run.launch_stopped))
         (ATLAS / "e2e.flag").touch()
         try:
@@ -597,3 +614,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    checkpoint("driver.complete")
