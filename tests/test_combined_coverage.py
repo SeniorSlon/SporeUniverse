@@ -42,10 +42,20 @@ class CombinedTests(unittest.TestCase):
                 for driver, path in zip(drivers, paths):
                     self.assertEqual(path in files, driver in (name, "core_campaign", "game"))
 
+    def test_runner_source_ignores_only_the_path_classifier(self):
+        base = 'def required(paths):\n    return set()\n\ndef checkpoint(name):\n    print(name)\n'
+        with patch.object(gate, "git", side_effect=[base, base.replace("set()", "set(paths)"),
+                                                  base.replace("print(name)", "print('changed')")]):
+            original = gate.runner_source("base")
+            self.assertEqual(original, gate.runner_source("classifier"))
+            self.assertNotEqual(original, gate.runner_source("checkpoint"))
+
     def test_only_routing_edits_can_reuse_identical_driver_runs(self):
         def read(op, key, *args):
             if op == "ls-tree":
                 return "tests/atlas_lineage_e2e.py"
+            if key.endswith(":tests/e2e.py"):
+                return "def checkpoint(name):\n    print(name)"
             version = key.split(":")[0]
             return json.dumps({"routes": {"module": [version]},
                                "cases": {"test": ["driver", ["--a" if version == "args" else "--b"],
@@ -56,6 +66,16 @@ class CombinedTests(unittest.TestCase):
             self.assertEqual(first, gate.inputs("routes", "atlas_lineage"))
             self.assertNotEqual(first, gate.inputs("args", "atlas_lineage"))
             self.assertNotEqual(first, gate.inputs("checks", "atlas_lineage"))
+
+    def test_design_assets_do_not_change_native_inputs(self):
+        preview = b"100644 blob original\tassets/universe-wheel-preview.png\0"
+        design = b"100644 blob illustration\tassets/design/issue-115/editor.png\0"
+        with patch.object(gate, "git", return_value=""), patch.object(
+            gate.subprocess, "check_output", side_effect=[preview, design + preview, preview.replace(b"original", b"changed")]
+        ):
+            original = gate.inputs("old-assets")
+            self.assertEqual(original, gate.inputs("design-assets"))
+            self.assertNotEqual(original, gate.inputs("game-assets"))
 
     def test_exact_floor_including_gain_above_ninety(self):
         gate.compare([9, 10], [90, 100])
@@ -125,5 +145,9 @@ class CombinedTests(unittest.TestCase):
                     gate.main()
             data["lines"]["src/a.h"] = "1-3"
             record.write_text(json.dumps(prior))
-            with self.assertRaisesRegex(ValueError, "Executable native lines"):
-                gate.main()
+            legacy = json.loads(git_results["show"])
+            legacy["native"]["inputs"] = "old-format"
+            for base_record in (git_results["show"], json.dumps(legacy)):
+                git_results["show"] = base_record
+                with self.assertRaisesRegex(ValueError, "Executable native lines"):
+                    gate.main()

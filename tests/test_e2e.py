@@ -9,6 +9,8 @@ class E2EChecks(unittest.TestCase):
     def test_registry_and_routes(self):
         e2e.validate()
         self.assertEqual(e2e.required(["README.md"]), set())
+        self.assertEqual(e2e.required(["assets/design/issue-115/orbit.png"]), set())
+        self.assertEqual(e2e.required(["assets/universe-wheel-preview.png"]), {"wheel"})
         self.assertIn("editor.cancel", e2e.required(["src/universe/editor.cpp"]))
         self.assertIn("save.recovery", e2e.required(["src/universe/persistence.cpp"]))
         self.assertIn("wheel", e2e.required(["src/native_menu.cpp"]))
