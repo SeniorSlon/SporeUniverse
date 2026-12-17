@@ -64,6 +64,8 @@ def required(paths):
                 raise ValueError(f"unmapped {path}: {GAPS.get(name, 'new functionality')}. "
                                  "Add a scenario and route in tests/e2e_cases.json.")
             cases.update(ROUTES[name])
+        elif path.startswith("assets/design/"):
+            continue  # Review illustrations are not packaged with the game.
         elif path.startswith("assets/") or path == "native_dialogue.py":
             cases.add("wheel")
     return cases

@@ -1,5 +1,6 @@
 """Recompute the combined line floor from native evidence and current fast tests."""
 import argparse
+import ast
 from functools import cache
 import hashlib
 import json
@@ -14,13 +15,24 @@ from e2e import CASES, ROOT, combine, confirm, git, native_lines, required, vali
 RECORD = "tests/combined_coverage.json"
 
 
+def runner_source(tree):
+    source = git("show", f"{tree}:tests/e2e.py")
+    lines = source.splitlines(keepends=True)
+    # The path classifier selects CI requirements. It does not run the game.
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.FunctionDef) and node.name == "required":
+            del lines[node.lineno - 1:node.end_lineno]
+            break
+    return "".join(lines).encode("utf8")
+
+
 @cache
 def inputs(tree, driver=None):
     # The evidence file itself, documentation and host-side checks must not
     # invalidate a game run. Track game sources, build, drivers and fixtures.
     names = ["src", "assets", "build.cmd", "ModInfo.xml", "native_dialogue.py", "package.py",
              "tests/fixtures", "tests/core_probe.inl", "tests/atlas_trace.py",
-             "tests/e2e.py", "tests/e2e_runner.py", "tests/e2e_cases.json"]
+             "tests/e2e_runner.py", "tests/e2e_cases.json"]
     names.extend(name for name in git("ls-tree", "-r", "--name-only", tree, "--", "tests").splitlines()
                  if name.endswith("_e2e.py") and not name.startswith("tests/test_"))
     # These two entry points are independent. Keep every shared helper
@@ -33,8 +45,11 @@ def inputs(tree, driver=None):
             if driver != entry:
                 names = [name for name in names if name != f"tests/{entry}_e2e.py"]
     manifest = subprocess.check_output(["git", "ls-tree", "-rz", tree, "--", *names], cwd=ROOT)
+    manifest = b"".join(row + b"\0" for row in manifest.split(b"\0")
+                        if row and not row.partition(b"\t")[2].startswith(b"assets/design/"))
     if not manifest:
         raise ValueError("Cannot identify E2E inputs")
+    manifest += runner_source(tree)
     if driver:
         registry = json.loads(git("show", f"{tree}:tests/e2e_cases.json"))
         registry.pop("routes", None)
@@ -195,7 +210,7 @@ def main():
         if args.action == "local" and data["native"] != evidence(fingerprint):
             raise ValueError("Native evidence differs from the latest local runs. Record again.")
         data = data["native"]
-    if previous and prior["native"]["inputs"] == fingerprint and prior["native"]["lines"] != data["lines"]:
+    if previous and inputs(base) == fingerprint and prior["native"]["lines"] != data["lines"]:
         raise ValueError("Executable native lines changed on identical inputs. Check build configuration.")
     fast = json.loads((ROOT / "build/fast-lines.json").read_text(encoding="utf8"))
     combined = totals(data, combine([fast], tree), fingerprint)
