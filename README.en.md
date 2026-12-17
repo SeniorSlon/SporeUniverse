@@ -49,12 +49,14 @@ You'll need **Spore: Galactic Adventures** for Windows and the [Spore ModAPI Lau
 
 When descendants of the built-in cells first reach land, the editor opens. Change their colours and click the green check mark, or cancel to keep their original look.
 
-If you're back in orbit, click **К поверхности** (Go to surface). Once you land, click **К существам** (View creatures) to see the herd. If any cells remain in the ocean, you can revisit them from orbit with **В океан** (Enter ocean).
+If you're back in orbit, click **К поверхности** (Go to surface). Once you land, click **К существам** (View creatures) to see the herd. If there are no living animals nearby, the button can show the nest. If any cells remain in the ocean, you can revisit them from orbit with **В океан** (Enter ocean).
+
+In **Состав планеты** (Planet composition), **Виды** (Species) counts each food-web group separately, even when groups share an appearance. **Найти стадо** (Find herd) selects the group on that row and disappears once the group dies out. In **Экология** (Ecology), relocation can use a vacant species slot on another world in the same system.
 
 <details>
 <summary>What if my cells stay in the ocean or I can't see the herd?</summary>
 
-- **Мало воды (Low water).** From orbit, open **Терраформирование** (Terraforming) and raise **Вода** (Water). You need at least 18% to seed cells and 25% for them to reach land.
+- **Мало воды (Low water).** From orbit, open **Терраформирование** (Terraforming) and raise **Вода** (Water). You need at least 18% to seed cells and 25% for them to reach land. The water indicator shows how many whole percentage points the planet has reached.
 - **Мало воздуха (Low atmosphere).** Click **На орбиту** (Return to orbit) → **Терраформирование** (Terraforming). Raise **Атмосфера** (Atmosphere) to at least 32% and resume time.
 - **Мало особей (Too few cells).** A cell lineage needs at least 30 individuals to gain progress toward land.
 - **No herd yet.** Give the terrain time to load. You can stay where you landed.
@@ -62,7 +64,19 @@ If you're back in orbit, click **К поверхности** (Go to surface). On
 
 </details>
 
+If a lineage reaches land while you are observing the ocean, the editor will let you save its first land appearance. If several lineages reach land in the same generation, their editors open one at a time. To edit manually, select a living individual first. If the editor fails to open, time returns to its previous running or paused state.
+
+If the launch to update a settlement times out, click **На орбиту** (Return to orbit) to retry it.
+
+Relocated animals keep their age and lifespan, including after you reload the campaign.
+
 [More about evolution, settlements and expeditions](docs/mechanics.en.md)
+
+## Find or bookmark a planet
+
+On the star map, click **Поиск планет** (Planet Search) at the bottom of the right panel. In orbit, use **Меню** (Menu) → **Поиск планет**. Enter part of the planet's name. Each result shows its star system. Click a result to open that planet's card.
+
+To bookmark the selected world, open Planet Search in its system and click **Закрепить планету** (Bookmark Planet). The **Закреплённые** (Bookmarks) list is saved in your current campaign. Open a planet's card or remove its bookmark from the list.
 
 ## Save and back up your campaign
 
@@ -76,9 +90,11 @@ If you see **Не удалось прочитать сохранение** (Coul
 
 If saving fails while creating a galaxy, restore write access and click **Создать галактику** (Create galaxy) again.
 
-When you revisit a system, the planets you created stay in their original orbits. Destroyed worlds remain inaccessible.
+When you revisit a system, the planets you created keep their orbits and saved water, temperature, and atmosphere. If the exit to the main menu is interrupted, those planets are available again in the same system. Destroyed worlds remain inaccessible.
 
 **To make a backup**, close the game and copy the `%APPDATA%\Spore\Games` folder together with `%LOCALAPPDATA%\SporeLivingPlanet\galaxy-stage-<ID>.sav`. The number identifies the campaign's home planet.
+
+Keep a backup from before the update if you plan to return to a version without planet search. Saves containing the new catalogue or animal lifespans require a version that supports those data.
 
 ## About the project
 

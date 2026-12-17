@@ -206,7 +206,7 @@ def main():
     sub.add_parser("audit")
     execute = sub.add_parser("run")
     execute.add_argument("cases", nargs="+", choices=sorted(CASES))
-    for key in ("fixture", "archive", "surface", "emergence", "game"):
+    for key in ("fixture", "archive", "surface", "emergence", "game", "installer"):
         execute.add_argument("--" + key, type=lambda path: Path(path).resolve())
     execute.add_argument("--planet", type=int)
     union = sub.add_parser("merge")

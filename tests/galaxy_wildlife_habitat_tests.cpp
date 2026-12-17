@@ -1,11 +1,47 @@
 #include "../src/galaxy_wildlife.h"
 
 #include <cassert>
+#include <iostream>
+#include <optional>
+#include <sstream>
 
 namespace food=galaxy_food_web;
 namespace wildlife=galaxy_wildlife;
 
+namespace {
+bool preservesLifetime(unsigned originSlot,unsigned destinationSlot,float age,bool diesAtNextTick){
+    using food::Animal;
+    food::State originWeb;
+    wildlife::State origin,arrivals;
+    if(!wildlife::introduce(origin,originWeb,Animal::Herbivore,originSlot,1))return false;
+    origin.animals.front().age=age;
+    const auto speciesAtDestination=[=](unsigned){return std::optional<unsigned>(destinationSlot);};
+    if(!wildlife::transplantHerbivores(origin,arrivals,1,speciesAtDestination) || !origin.animals.empty())return false;
+
+    std::ostringstream saved;
+    if(!wildlife::write(saved,arrivals))return false;
+    std::istringstream input(saved.str());
+    wildlife::State restored;
+    if(!wildlife::read(input,restored) || restored.animals.size()!=1 ||
+       restored.animals.front().species!=destinationSlot || restored.animals.front().age!=age)return false;
+
+    food::State destinationWeb{0,1,0};
+    wildlife::HabitatProfiles profiles{};
+    profiles[destinationSlot]=wildlife::HabitatProfile::Synthetic;
+    constexpr food::Conditions sterile{{.5f,0.f},0.f};
+    const auto result=wildlife::advance(restored,destinationWeb,sterile,.25f,profiles);
+    if(diesAtNextTick)return restored.animals.empty() && destinationWeb.herbivores==0 &&
+        result.events.size()==1 && result.events.front().cause==wildlife::DeathCause::Age;
+    return result.events.empty() && destinationWeb.herbivores==1 &&
+        restored.animals.size()==1 && restored.animals.front().age==age+.25f;
+}
+}
+
 int main(){
+    if(!preservesLifetime(2,0,241.f,false) || !preservesLifetime(0,2,239.75f,true)){
+        std::cerr<<"Relocation and reload must preserve the animal's original age cutoff\n";
+        return 1;
+    }
     using food::Animal;
     using wildlife::DeathCause;
     using wildlife::EventKind;
@@ -38,6 +74,7 @@ int main(){
     assert(birth.changes.herbivoreBirths==1 && web.herbivores==3);
     assert(birth.changes.grazed==0 && web.plants==0);
     assert(colony.animals.back().species==syntheticSpecies && colony.animals.back().id==childId);
+    assert(colony.animals.back().lifespanSeconds==252);
     assert(std::none_of(colony.animals.begin(),colony.animals.end(),[standardId](const auto& animal){
         return animal.id==standardId;
     }));

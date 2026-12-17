@@ -15,9 +15,9 @@ namespace galaxy_stage {
 inline constexpr std::string_view campaignMagic="GALAXY";
 enum class CampaignSchema : unsigned {
     Invalid, Worlds, Lineages, Galaxies, Ecosystems, StaffOfLife, Sectors, PlayerFounders, EditedBranches, Habitats,
-    Settlements, DestroyedWorlds, CreatedWorlds, FoodWebs, WildlifeRoster, WildlifeIndividuals, ObservedEvents, PlayerHerd
+    Settlements, DestroyedWorlds, CreatedWorlds, FoodWebs, WildlifeRoster, WildlifeIndividuals, ObservedEvents, PlayerHerd, PlanetDirectory, WildlifeLifespans
 };
-inline constexpr auto currentCampaignSchema=CampaignSchema::PlayerHerd;
+inline constexpr auto currentCampaignSchema=CampaignSchema::WildlifeLifespans;
 inline CampaignSchema readCampaignSchema(std::string_view header){
     if(header.substr(0,campaignMagic.size())!=campaignMagic)return CampaignSchema::Invalid;
     header.remove_prefix(campaignMagic.size());
@@ -162,7 +162,9 @@ constexpr bool settlementAbandoned(bool owned,unsigned population,galaxy_evoluti
                                    galaxy_evolution::Stage minimumStage){
     return owned && (!population || stage<minimumStage);
 }
-constexpr bool canObserveCells(float water,unsigned population){return water>=.18f && population>0;}
+constexpr bool canObserveCells(float water,unsigned population){
+    return galaxy_evolution::waterPercent(water)>=galaxy_evolution::minimumWaterPercent && population>0;
+}
 constexpr bool needsPopulationView(galaxy_evolution::Stage stage,galaxy_evolution::Stage nativeStage,
                                    unsigned population,bool sameSpecies){
     using galaxy_evolution::Stage;

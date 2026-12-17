@@ -1591,7 +1591,8 @@ constexpr UniverseButton universeButtons[]{
     {UniverseAction::NewPlanet,{864,578,145,28},L"Создать планету"},
     {UniverseAction::EditObserved,{864,578,145,28},L"Редактировать"},
     {UniverseAction::SaveCampaign,{1021,578,145,28},L"Сохранить"},
-    {UniverseAction::PlanetInventory,{864,613,302,30},L"Состав планеты"}
+    {UniverseAction::PlanetInventory,{864,613,302,30},L"Состав планеты"},
+    {UniverseAction::PlanetLookup,{864,613,302,30},L"Поиск планет"}
 };
 constexpr Rect universeTab{1020,26,155,31}, universePanel{842,17,340,638};
 constexpr Rect staffPanel{859,17,323,174};
@@ -1615,6 +1616,10 @@ constexpr UniverseButton universeMenu[]{
     {UniverseAction::LeaveStage,{456,321,288,36},L"В главное меню"},
     {UniverseAction::PlanetInventory,{456,373,288,36},L"Состав планеты"}
 };
+UniverseButton planetLookupMenu(const UniverseView& view){
+    const bool inventory=view.enabled[size_t(UniverseAction::PlanetInventory)];
+    return {UniverseAction::PlanetLookup,{456,inventory?425:373,288,36},L"Поиск планет"};
+}
 constexpr UniverseButton busterMenu[]{
     {UniverseAction::ConfirmBuster,{456,263,288,36},L"Уничтожить планету"},
     {UniverseAction::Toggle,{456,315,288,36},L"Отмена"}
@@ -1642,6 +1647,20 @@ constexpr UniverseButton planetButtons[]{
     {UniverseAction::Toggle,{864,566,145,30},L"Отмена"},
     {UniverseAction::CommitPlanet,{1021,566,145,30},L"Создать"}
 };
+constexpr Rect planetLookupPanel{307,79,586,500};
+constexpr Rect planetLookupInput{330,157,347,33};
+constexpr UniverseButton planetLookupButtons[]{
+    {UniverseAction::PlanetLookupSearch,{330,115,112,32},L"Поиск"},
+    {UniverseAction::PlanetLookupBookmarks,{451,115,166,32},L"Закреплённые"},
+    {UniverseAction::PlanetLookupPin,{688,157,182,33},L"Закрепить планету"},
+    {UniverseAction::Previous,{330,501,68,32},L"‹"},
+    {UniverseAction::Next,{802,501,68,32},L"›"},
+    {UniverseAction::Toggle,{528,501,144,32},L"Закрыть"}
+};
+constexpr Rect planetLookupRow(size_t row,bool canUnpin){
+    return {330,199+49*int(row),canUnpin?392:540,44};
+}
+constexpr Rect planetLookupUnpin(size_t row){return {731,204+49*int(row),139,33};}
 constexpr UniverseButton closeSummary{UniverseAction::Toggle,{510,470,180,33},L"Закрыть"};
 constexpr UniverseButton inventoryNavigation[]{
     {UniverseAction::Previous,{330,523,85,33},L"‹"},
@@ -1674,6 +1693,8 @@ UniverseAction universeHit(const Orbit& orbit,ScreenPoint pointer,const Universe
     if(view.staffPending)return UniverseAction::Panel;
     const auto point=Layout(orbit).local(pointer);
     if(view.overlay==UniverseOverlay::Menu){
+        const auto lookup=planetLookupMenu(view);
+        if(view.enabled[size_t(lookup.action)] && lookup.bounds.contains(point))return lookup.action;
         for(const auto& button:universeMenu)if(button.bounds.contains(point))
             return button.action!=UniverseAction::PlanetInventory || view.enabled[size_t(button.action)]?button.action:UniverseAction::Panel;
         return UniverseAction::Panel;
@@ -1690,6 +1711,18 @@ UniverseAction universeHit(const Orbit& orbit,ScreenPoint pointer,const Universe
     }
     if(view.overlay==UniverseOverlay::Summary)
         return closeSummary.bounds.contains(point)?UniverseAction::Toggle:UniverseAction::Panel;
+    if(view.overlay==UniverseOverlay::PlanetLookup){
+        for(const auto& button:planetLookupButtons)
+            if(view.enabled[size_t(button.action)] && button.bounds.contains(point))return button.action;
+        for(size_t row=0;row<view.planetLookupRows.size();++row){
+            const auto open=UniverseAction(size_t(UniverseAction::PlanetLookupOpenFirst)+row);
+            const auto unpin=UniverseAction(size_t(UniverseAction::PlanetLookupUnpinFirst)+row);
+            const bool canUnpin=view.enabled[size_t(unpin)];
+            if(canUnpin && planetLookupUnpin(row).contains(point))return unpin;
+            if(view.enabled[size_t(open)] && planetLookupRow(row,canUnpin).contains(point))return open;
+        }
+        return UniverseAction::Panel;
+    }
     if(view.overlay==UniverseOverlay::PlanetInventory){
         for(const auto& button:inventoryTabs)
             if(inventoryTabVisible(view,button.action) && button.bounds.contains(point))return button.action;
@@ -1744,6 +1777,17 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
         signature+=L'\n';
         signature+=row.artwork.instance?L'1':L'0';
     }
+    if(view.overlay==UniverseOverlay::PlanetLookup){
+        signature+=view.planetLookupBookmarks?L'1':L'0';
+        signature+=view.planetLookupTravel?L'1':L'0';
+        signature+=view.selectedPlanetBookmarked?L'1':L'0';
+        signature+=view.planetQuery+L'\n'+view.planetLookupStatus+L'\n'+view.planetLookupPage+L'\n'+
+            view.planetLookupTarget+L'\n';
+        for(const auto& row:view.planetLookupRows){
+            signature+=row.name+L'\n'+row.system+L'\n';
+            signature+=row.bookmarked?L'1':L'0';
+        }
+    }
     signature+=wchar_t(L'0'+int(view.brush));
     signature+=view.namingPlanet?L'1':L'0';
     static std::wstring lastUniverseSignature;
@@ -1764,10 +1808,14 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
             canvas->label({1116,144,48,20},percent.c_str(),0,pale,false,true);
         }else if(view.overlay==UniverseOverlay::Menu){
             const bool inventory=view.enabled[size_t(UniverseAction::PlanetInventory)];
-            workshopPanel(*canvas,{417,144,366,inventory?290:245});
+            const auto lookup=planetLookupMenu(view);
+            const bool canLookup=view.enabled[size_t(lookup.action)];
+            const int menuHeight=canLookup && inventory?342:inventory || canLookup?290:245;
+            workshopPanel(*canvas,{417,144,366,menuHeight});
             canvas->label({440,170,320,35},L"Вселенная",2,ink,false,true);
             for(const auto& button:universeMenu)
                 if(button.action!=UniverseAction::PlanetInventory || inventory)universeOverlayButton(*canvas,button);
+            if(canLookup)universeOverlayButton(*canvas,lookup);
         }else if(view.overlay==UniverseOverlay::ConfirmBuster){
             workshopPanel(*canvas,{417,144,366,245});
             canvas->label({440,166,320,28},view.title.c_str(),2,ink,false,true);
@@ -1802,6 +1850,41 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
             canvas->label({321,134,558,33},view.title.c_str(),2,ink);
             canvas->label({321,181,558,277},view.details.c_str(),1,ink,true);
             universeOverlayButton(*canvas,closeSummary);
+        }else if(view.overlay==UniverseOverlay::PlanetLookup){
+            workshopPanel(*canvas,planetLookupPanel);
+            canvas->label({330,88,540,26},L"Планеты",1,ink,false,true);
+            for(const auto& button:planetLookupButtons){
+                if(!view.enabled[size_t(button.action)])continue;
+                const bool search=button.action==UniverseAction::PlanetLookupSearch;
+                const bool bookmarks=button.action==UniverseAction::PlanetLookupBookmarks;
+                const bool active=(search && !view.planetLookupBookmarks) || (bookmarks && view.planetLookupBookmarks);
+                const auto label=button.action==UniverseAction::PlanetLookupPin && view.selectedPlanetBookmarked?
+                    L"Снять отметку":button.text;
+                if(active){
+                    native(*canvas,button.bounds,grayStrip);
+                    canvas->label({button.bounds.x,button.bounds.y+7,button.bounds.w,24},label,1,gold,false,true);
+                }else universeOverlayButton(*canvas,{button.action,button.bounds,label});
+            }
+            canvas->label({626,122,244,24},view.planetLookupTarget.c_str(),0,pale,false,true);
+            if(!view.planetLookupBookmarks && !view.planetLookupTravel){
+                native(*canvas,planetLookupInput,grayStrip);
+                const auto query=view.planetQuery+L"│";
+                canvas->label({340,164,327,24},query.c_str(),1,ink);
+            }
+            for(size_t row=0;row<view.planetLookupRows.size();++row){
+                const auto& result=view.planetLookupRows[row];
+                if(result.name.empty())continue;
+                const auto unpin=UniverseAction(size_t(UniverseAction::PlanetLookupUnpinFirst)+row);
+                const bool canUnpin=view.enabled[size_t(unpin)];
+                const auto bounds=planetLookupRow(row,canUnpin);
+                native(*canvas,bounds,blueStrip);
+                canvas->label({bounds.x+12,bounds.y+3,bounds.w-24,21},result.name.c_str(),1,
+                    result.bookmarked?gold:ink);
+                canvas->label({bounds.x+12,bounds.y+24,bounds.w-24,18},result.system.c_str(),0,pale);
+                if(canUnpin)universeOverlayButton(*canvas,{unpin,planetLookupUnpin(row),L"Снять отметку"});
+            }
+            canvas->label({414,507,88,22},view.planetLookupPage.c_str(),0,pale,false,true);
+            canvas->label({330,542,540,29},view.planetLookupStatus.c_str(),0,pale,true,true);
         }else if(view.overlay==UniverseOverlay::PlanetInventory){
             workshopPanel(*canvas,{236,85,728,522});
             const bool library=view.inventoryTab==InventoryTab::Library;
@@ -1890,6 +1973,7 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
             canvas->label({864,369,302,44},view.milestone.c_str(),0,pale,true);
             for(const auto& button:universeButtons){
                 if(button.action==UniverseAction::Observe && view.observe.empty())continue;
+                if(button.action==UniverseAction::PlanetLookup && view.enabled[size_t(UniverseAction::PlanetInventory)])continue;
                 const bool cell=button.action==UniverseAction::SowCell;
                 if((cell && view.universe) || (button.action==UniverseAction::NewGalaxy && !view.universe))continue;
                 const bool enabled=view.enabled[size_t(button.action)];

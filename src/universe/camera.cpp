@@ -226,17 +226,18 @@ bool startWildlife(bool settlement,const ResourceKey& speciesKey){
     const bool developed=record && record->mTechLevel>=Simulator::TechLevel::City;
     const auto citizen=[&]{return focusSubject(findSubject<Simulator::cCreatureCitizen>({},eye),FocusKind::Citizen,26.f);};
     const auto nest=[&]{
+        Simulator::cNest* availableNest=nullptr;
         for(const auto& herd:Simulator::GetData<Simulator::cHerd>().data){
-            if(!herd || herd->mbExtinction || herd->mHerd.empty())continue;
+            if(!herd || herd->mbExtinction)continue;
             if(speciesKey.instanceID){
                 if(!galaxy_native_herds::matches(*herd,speciesKey))continue;
                 for(const auto& member:herd->mHerd)
                     if(member && focusSubject(findSubject<Simulator::cCreatureAnimal>(member->mID,eye),
                                                 FocusKind::Animal,26.f))return true;
             }
-            if(herd->mpNest && focusSubject(herd->mpNest.get(),FocusKind::Nest,32.f))return true;
+            if(!availableNest && herd->mpNest)availableNest=herd->mpNest.get();
         }
-        return false;
+        return focusSubject(availableNest,FocusKind::Nest,32.f);
     };
     const bool found=speciesKey.instanceID?
         (nest() || focusSubject(findSubject<Simulator::cCreatureAnimal>({},eye,speciesKey),FocusKind::Animal,26.f)):

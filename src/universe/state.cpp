@@ -3,6 +3,7 @@
 namespace native_galaxy::detail {
 std::filesystem::path folder,saveFile;
 std::map<uint32_t,World> worldsByPlanetId;
+PlanetDirectory planetDirectory;
 std::map<Graphics::Model*,ModelPtr> hiddenSettlementModels;
 std::optional<uint32_t> diplomacyCursor;
 std::set<uint32_t> surveyedSystems;
@@ -39,7 +40,8 @@ season_view::UniverseView view;
 SpaceContext previousContext=SpaceContext::None;
 std::wstring notice,lastNotice,regionalNotice;
 ULONGLONG noticeExpires=0;
-bool visible=false,open=false,playing=false,saveBlocked=false,separate=false,leaving=false;
+bool visible=false,open=false,playing=false,saveBlocked=false,separate=false;
+std::optional<StageExitSave> stageExitSave;
 season_view::UniverseOverlay overlay=season_view::UniverseOverlay::None;
 ULONGLONG historyDeadline=0;
 bool historyReady=false,historyClosePressed=false;
@@ -80,7 +82,7 @@ ULONGLONG nextLift=0;
 ULONGLONG orbitSince=0;
 std::optional<uint32_t> staffPlanet;
 std::optional<uint32_t> staffAfterLanding;
-std::optional<ResourceKey> requestedWildlife;
+std::optional<WildlifeObservation> requestedWildlife;
 bool wildlifeDirty=false;
 ULONGLONG nextWildlifeSetup=0;
 std::optional<NativeAppearanceUpdate> pendingNativeAppearance;

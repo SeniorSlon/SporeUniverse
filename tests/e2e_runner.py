@@ -63,6 +63,8 @@ def arguments(case, options):
         raise ValueError(f"{case} requires --{exc.args[0]}") from None
     if case == "core" and options.fixture:
         args.append(str(options.fixture))
+    if case == "core" and "installer" in values:
+        args.extend(("--installer", str(values["installer"])))
     return [sys.executable, "-u", f"tests/{driver}_e2e.py", *args], checks
 
 

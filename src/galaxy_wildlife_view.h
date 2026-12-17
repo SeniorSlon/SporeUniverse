@@ -25,7 +25,8 @@ bool update(Terrain::ITerrain*,const Math::Vector3& anchor,const galaxy_wildlife
             unsigned plantBiomass=1,const std::vector<Math::Vector3>* nests=nullptr);
 void clear();
 bool focus(std::optional<unsigned> species={});
-bool canFocus(const ResourceKey&);
+bool canFocusAnimal(std::optional<unsigned> species);
+bool canFocusPlant(const ResourceKey&);
 bool focusPlant(const ResourceKey&);
 void replacePlant(const ResourceKey& original,const ResourceKey& replacement);
 ResourceKey focusedPlant();

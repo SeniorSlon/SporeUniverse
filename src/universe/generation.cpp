@@ -126,7 +126,8 @@ void advance(){
     }
     std::wstring event;
     std::optional<unsigned> visualEvolution;
-    bool emergedInView=false,extinctInView=false,returnedToOcean=false;
+    selection::EmergedBranches emergedInSelected;
+    bool extinctInView=false,returnedToOcean=false;
     for(auto& [key,world]:worldsByPlanetId){
         if(world.destroyed)continue;
         world.oceanEvent.clear();
@@ -228,15 +229,16 @@ void advance(){
                 }
             }
             const bool tribeReady=!civic.populationLoss && world.society.foodDeliveries>0 &&
-                world.water>=.18f && world.climate.atmosphere>=.36f;
+                evolution::waterPercent(world.water)>=evolution::minimumWaterPercent && world.climate.atmosphere>=.36f;
             const bool industryReady=social.stage==evolution::Stage::Civilization && civic.progressReady;
-            const bool emerged=selection::develop(world.ecosystem,world.climate,availableFlora(world),world.water,
+            const auto emerged=selection::develop(world.ecosystem,world.climate,availableFlora(world),world.water,
                 world.lineage.exchanges,tribeReady,industryReady);
-            if(emerged){
+            if(emerged.any()){
                 if(!world.foodWeb)world.foodWeb=food::initial(world.plants,1);
                 publishEvent(world,L"Клеточная линия вышла на сушу.");
+                if(viewingColony && selected==key)emergedInSelected=emerged;
             }
-            emergedInView=emergedInView || (emerged && viewingColony && selected==key);
+            discardExtinctBranchSelection(key,world);
             p.count=selection::population(world.ecosystem);
             if(world.playerHerd && !world.ecosystem.branches[*world.playerHerd].count)world.playerHerd.reset();
             const auto leader=world.playerHerd?world.playerHerd:selection::leader(world.ecosystem);
@@ -364,18 +366,14 @@ void advance(){
     const bool oceanEmpty=viewed && !selection::leader(viewed->ecosystem,true);
     if(oceanEmpty || extinctInView){
         if(viewed && !viewed->population.count)event=viewed->name+L" · Океанские линии вымерли.";
-    }else if(emergedInView){
+    }else if(emergedInSelected.any()){
         event=L"Одна из океанских линий вышла на сушу.";
     }else if(returnedToOcean)navigate(false);
     if(!event.empty())notice=std::move(event);
     trace("atlas-generation");
     if(!save())return;
-    if(visualEvolution){openEditor(*visualEvolution);return;}
-    if(emergedInView && viewed){
-        const auto lead=viewed->playerHerd?viewed->playerHerd:selection::leader(viewed->ecosystem);
-        if(lead && viewed->ecosystem.branches[*lead].stage==evolution::Stage::Creature &&
-           !viewed->ecosystem.branches[*lead].landModel.instance)openEditor(*lead);
-    }
+    if(visualEvolution)openEditor(*visualEvolution);
+    if(emergedInSelected.any() && selected)queueEmergenceEditors(*selected,emergedInSelected);
 }
 bool canIntroduce(const World& world,bool aquatic){
     if(aquatic && !galaxy_stage::canObserveCells(world.water,1))return false;

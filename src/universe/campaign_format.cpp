@@ -18,7 +18,7 @@ std::wstring fromUtf8(const std::string& value){
     return result;
 }
 bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
-                  std::set<std::pair<uint32_t,uint32_t>>& relations,std::vector<Galaxy>& regions){
+                  std::set<std::pair<uint32_t,uint32_t>>& relations,std::vector<Galaxy>& regions,PlanetDirectory& directory){
     std::map<uint32_t,World> loaded;
     std::string format;
     unsigned count;
@@ -29,6 +29,9 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
     const bool extended=version>=CampaignSchema::Lineages,cosmic=version>=CampaignSchema::Galaxies;
     const bool diverse=version>=CampaignSchema::Ecosystems,hasStaff=version>=CampaignSchema::StaffOfLife;
     const bool spatial=version>=CampaignSchema::Sectors,hasFounder=version>=CampaignSchema::PlayerFounders;
+    using wildlife::LifespanEncoding;
+    const auto lifespanEncoding=version>=CampaignSchema::WildlifeLifespans?
+        LifespanEncoding::Explicit:LifespanEncoding::LegacySpeciesSlot;
     std::set<std::pair<uint32_t,uint32_t>> loadedContacts;
     std::vector<Galaxy> loadedGalaxies;
     std::set<uint32_t> loadedRoots;
@@ -158,7 +161,7 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
                 auto& habitat=world.wildlifeHabitat.emplace();
                 auto& center=habitat.center;
                 if(!(in>>center.x>>center.y>>center.z) || !std::isfinite(center.Dot(center)) ||
-                   std::abs(center.Dot(center)-1.f)>.01f || !wildlife::read(in,habitat.population) ||
+                   std::abs(center.Dot(center)-1.f)>.01f || !wildlife::read(in,habitat.population,lifespanEncoding) ||
                    !wildlife::matches(habitat.population,*world.foodWeb))return false;
                 for(const auto& actor:habitat.population.animals)
                     if(actor.species>=world.faunaRoster.size() || !world.faunaRoster[actor.species].instanceID)return false;
@@ -245,6 +248,27 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
         for(const auto& [id,world]:loaded)
             if(!loadedRoots.count(world.galaxy))return false;
     }
+    PlanetDirectory loadedDirectory;
+    if(version>=CampaignSchema::PlanetDirectory){
+        unsigned gasGiants=0,bookmarks=0;
+        if(!(in>>gasGiants))return false;
+        for(unsigned i=0;i<gasGiants;++i){
+            uint32_t id,galaxy;
+            std::string encodedName;
+            if(!(in>>id>>galaxy>>std::quoted(encodedName)) || encodedName.size()>512 ||
+               loaded.count(id) || !loadedRoots.count(galaxy))return false;
+            auto name=fromUtf8(encodedName);
+            if(name.empty() || !loadedDirectory.gasGiants.emplace(id,GasGiant{std::move(name),galaxy}).second)return false;
+        }
+        if(!(in>>bookmarks) || bookmarks>loaded.size()+loadedDirectory.gasGiants.size())return false;
+        for(unsigned i=0;i<bookmarks;++i){
+            uint32_t id;
+            if(!(in>>id))return false;
+            const auto world=loaded.find(id);
+            if((world==loaded.end()? !loadedDirectory.gasGiants.count(id): world->second.destroyed) ||
+               !loadedDirectory.bookmarks.insert(id).second)return false;
+        }
+    }
     if(in>>format)return false;
     std::set<uint32_t> destinations;
     for(const auto& [id,world]:loaded)
@@ -253,18 +277,26 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
     worlds=std::move(loaded);
     relations=std::move(loadedContacts);
     regions=std::move(loadedGalaxies);
+    directory=std::move(loadedDirectory);
     return true;
 }
 
 void writeCampaign(std::ostream& out,const std::map<uint32_t,World>& worldsByPlanetId,
-                   const std::set<std::pair<uint32_t,uint32_t>>& contacts,const std::vector<Galaxy>& galaxies){
+                   const std::set<std::pair<uint32_t,uint32_t>>& contacts,const std::vector<Galaxy>& galaxies,const PlanetDirectory& directory){
     if(std::any_of(galaxies.begin(),galaxies.end(),[](const Galaxy& galaxy){
         return !galaxy_stage::validCampaignSector(galaxy.sector);
     })){
         out.setstate(std::ios::failbit);
         return;
     }
-    out<<galaxy_stage::campaignMagic<<unsigned(galaxy_stage::currentCampaignSchema)<<' '<<worldsByPlanetId.size()<<'\n'<<std::setprecision(9);
+    const bool hasDirectory=!directory.gasGiants.empty() || !directory.bookmarks.empty();
+    using galaxy_stage::CampaignSchema;
+    const bool hasWildlife=std::any_of(worldsByPlanetId.begin(),worldsByPlanetId.end(),[](const auto& entry){
+        return entry.second.wildlifeHabitat.has_value();
+    });
+    const auto schema=hasWildlife?CampaignSchema::WildlifeLifespans:
+        hasDirectory?CampaignSchema::PlanetDirectory:CampaignSchema::PlayerHerd;
+    out<<galaxy_stage::campaignMagic<<unsigned(schema)<<' '<<worldsByPlanetId.size()<<'\n'<<std::setprecision(9);
     for(const auto& [id,world]:worldsByPlanetId){
         const auto& p=world.population;
         out<<id<<' '<<std::quoted(utf8(world.name))<<' '<<world.climate.temperature<<' '<<world.climate.atmosphere<<' '
@@ -333,5 +365,28 @@ void writeCampaign(std::ostream& out,const std::map<uint32_t,World>& worldsByPla
     out<<galaxies.size()<<'\n';
     for(const auto& galaxy:galaxies)
         out<<galaxy.root<<' '<<std::quoted(utf8(galaxy.name))<<' '<<galaxy.sector.x<<' '<<galaxy.sector.y<<'\n';
+    if(schema<CampaignSchema::PlanetDirectory)return;
+    std::set<uint32_t> roots;
+    if(!directory.gasGiants.empty())
+        for(const auto& galaxy:galaxies)roots.insert(galaxy.root);
+    out<<directory.gasGiants.size()<<'\n';
+    for(const auto& [id,giant]:directory.gasGiants){
+        const auto name=utf8(giant.name);
+        if(name.empty() || name.size()>512 || worldsByPlanetId.count(id) ||
+           !roots.count(giant.galaxy)){
+            out.setstate(std::ios::failbit);
+            return;
+        }
+        out<<id<<' '<<giant.galaxy<<' '<<std::quoted(name)<<'\n';
+    }
+    out<<directory.bookmarks.size()<<'\n';
+    for(const auto id:directory.bookmarks){
+        const auto world=worldsByPlanetId.find(id);
+        if(world==worldsByPlanetId.end()? !directory.gasGiants.count(id): world->second.destroyed){
+            out.setstate(std::ios::failbit);
+            return;
+        }
+        out<<id<<'\n';
+    }
 }
 }

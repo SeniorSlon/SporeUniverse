@@ -1,5 +1,6 @@
 #pragma once
 #include "galaxy_evolution.h"
+#include <bitset>
 #include <optional>
 
 namespace galaxy_selection {
@@ -20,6 +21,7 @@ struct Branch {
 constexpr unsigned founderCount=3, maximumBranches=100, maximumTrait=5;
 constexpr unsigned habitatCapacity=100, introductionSize=12, introductionCapacity=habitatCapacity+introductionSize;
 constexpr unsigned maximumPopulation=2*introductionCapacity;
+using EmergedBranches=std::bitset<maximumBranches>;
 struct Ecosystem {
     std::vector<Branch> branches=std::vector<Branch>(founderCount);
     uint32_t random=0;
@@ -70,6 +72,18 @@ inline std::optional<unsigned> leader(const Ecosystem& world,bool aquatic=false)
         if(branch.stage>incumbent.stage || (branch.stage==incumbent.stage && branch.count>incumbent.count))best=i;
     }
     return best;
+}
+inline const Branch* livingBranch(const Ecosystem& world,unsigned index){
+    return index<world.branches.size() && world.branches[index].count?&world.branches[index]:nullptr;
+}
+inline std::optional<unsigned> takeEmergenceEditorBranch(const Ecosystem& world,EmergedBranches& pending){
+    for(unsigned index=0;index<pending.size();++index){
+        if(!pending.test(index))continue;
+        pending.reset(index);
+        const auto* branch=livingBranch(world,index);
+        if(branch && branch->stage==Stage::Creature && !branch->landModel.instance)return index;
+    }
+    return {};
 }
 inline galaxy_ecology::Traits traits(const Branch& branch){
     auto result=galaxy_evolution::traits(branch.seed);
@@ -219,7 +233,7 @@ inline void advanceHabitat(Ecosystem& world,galaxy_ecology::Climate climate,unsi
     unsigned reserved=0;
     if(!aquatic && playerHerd && *playerHerd<world.branches.size()){
         const auto& herd=world.branches[*playerHerd];
-        if(herd.count && herd.stage!=Stage::Cell && water>=galaxy_evolution::emergenceWater && flora &&
+        if(herd.count && herd.stage!=Stage::Cell && galaxy_evolution::waterPercent(water)>=galaxy_evolution::emergenceWaterPercent && flora &&
            galaxy_ecology::habitat(climate,traits(herd),flora)>=galaxy_evolution::viableHabitat){
             reserved=std::min(next,herd.count+2);
             sum-=weights[*playerHerd];
@@ -270,11 +284,11 @@ inline GenerationChanges advance(Ecosystem& world,galaxy_ecology::Climate climat
     advanceHabitat(world,climate,flora,water,false,world.random^0x9e3779b9u,changes,{},playerHerd);
     return changes;
 }
-inline bool develop(Ecosystem& world,galaxy_ecology::Climate climate,unsigned flora,float water,unsigned exchanges,
-                    bool settlementProgressReady=true,std::optional<bool> industrialProgressReady={}){
+inline EmergedBranches develop(Ecosystem& world,galaxy_ecology::Climate climate,unsigned flora,
+    float water,unsigned exchanges,bool settlementProgressReady=true,std::optional<bool> industrialProgressReady={}){
     unsigned land=population(world,false);
     const unsigned landingLimit=std::min(introductionCapacity,std::max(habitatCapacity,land+introductionSize));
-    bool emerged=false;
+    EmergedBranches emerged;
     for(unsigned i=0;i<world.branches.size();++i){
         auto& branch=world.branches[i];
         if(!branch.count){branch.progress=0;continue;}
@@ -292,7 +306,7 @@ inline bool develop(Ecosystem& world,galaxy_ecology::Climate climate,unsigned fl
             }
             branch.count=std::min(branch.count,landingLimit-land);
             land+=branch.count;
-            emerged=true;
+            emerged.set(i);
         }
         branch.stage=history.stage;
         branch.progress=history.progress;

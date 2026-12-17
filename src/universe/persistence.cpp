@@ -9,7 +9,7 @@ bool load(){
     const bool exists=std::filesystem::exists(saveFile,error);
     if(error || !exists)return !error;
     std::ifstream in(saveFile);
-    return readCampaign(in,worldsByPlanetId,contacts,galaxies);
+    return readCampaign(in,worldsByPlanetId,contacts,galaxies,planetDirectory);
 }
 
 bool save(){
@@ -17,7 +17,7 @@ bool save(){
     auto temporary=saveFile;
     temporary+=L".tmp";
     std::ofstream out(temporary,std::ios::trunc);
-    writeCampaign(out,worldsByPlanetId,contacts,galaxies);
+    writeCampaign(out,worldsByPlanetId,contacts,galaxies,planetDirectory);
     out.close();
     if(out && MoveFileExW(temporary.c_str(),saveFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){
         wildlifeDirty=false;

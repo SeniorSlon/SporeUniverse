@@ -13,23 +13,6 @@ bool canManageFoodWeb(const cPlanetRecord& record,const World& world){
     return !saveBlocked && rocky(record) && !world.destroyed && world.foodWeb &&
         Simulator::GetCurrentContext()==SpaceContext::SolarSystem;
 }
-std::optional<HerdTransfer> planHerdTransfer(const World& origin,const World& destination,unsigned count){
-    HerdTransfer move{origin.wildlifeHabitat->population,destination.wildlifeHabitat->population,
-        destination.faunaRoster,destination.faunaProfiles};
-    const auto speciesAtDestination=[&](unsigned index)->std::optional<unsigned>{
-        if(index>=origin.faunaRoster.size() || !origin.faunaRoster[index].instanceID)return {};
-        const auto& key=origin.faunaRoster[index];
-        const auto profile=origin.faunaProfiles[index];
-        for(unsigned slot=0;slot<move.fauna.size();++slot)
-            if(move.fauna[slot]==key && move.profiles[slot]==profile)return slot;
-        if(move.fauna.size()>=nativeSpeciesCapacity)return {};
-        move.profiles[move.fauna.size()]=profile;
-        move.fauna.push_back(key);
-        return unsigned(move.fauna.size()-1);
-    };
-    if(!wildlife::transplantHerbivores(move.origin,move.destination,count,speciesAtDestination))return {};
-    return move;
-}
 std::optional<InventoryPreview> planInventoryTask(cPlanetRecord& record,const World& world,InventoryTask task){
     if(!canManageFoodWeb(record,world))return {};
     InventoryPreview planned{task,*world.foodWeb,*world.foodWeb,{},{},{},{}};
@@ -267,20 +250,30 @@ void fillPlanetInventory(cPlanetRecord& record){
         ++animals;
         const auto fallback=L"Животное "+std::to_wstring(animals);
         auto description=std::wstring(dietLabel(key));
+        ResourceKey observable=key;
+        std::optional<WildlifeGroup> group;
         if(world){
-            const auto sighting=recentWildlife(*world,key);
-            if(!sighting.empty())description+=L" · "+sighting;
+            if(world->wildlifeHabitat){
+                const auto count=livingWildlifeCount(*world,unsigned(slot));
+                description+=L" · "+std::to_wstring(count)+L" особей в пищевой сети";
+                if(count)group=WildlifeGroup{unsigned(slot),world->faunaProfiles[slot]};
+                else observable={};
+            }else{
+                const auto sighting=recentWildlife(*world,key);
+                if(!sighting.empty())description+=L" · "+sighting;
+            }
             if(slot<world->faunaProfiles.size())
                 description+=std::wstring(L" · ")+profileName(world->faunaProfiles[slot]);
         }
         const ResourceKey artwork{key.instanceID,TypeIDs::crt,key.groupID};
         const auto source=creatureKey(key);
-        const auto observable=world && world->wildlifeHabitat && !findLivingWildlifeSpecies(*world,key)?ResourceKey{}:key;
         InventoryEntry entry{assetName(key,fallback.c_str()),std::move(description),{},source,{},observable,{},artwork};
-        const CompositionEdit replacement{CompositionEdit::Kind::Animal,
-            world?world->faunaProfiles[slot]:species_habitat::Profile::Standard,slot,source};
-        if(!saveBlocked && source.instanceID && slot<nativeSpeciesCapacity && canEditComposition(replacement))
-            entry.composition=replacement;
+        entry.wildlifeGroup=group;
+        if(!saveBlocked && source.instanceID && slot<nativeSpeciesCapacity){
+            const CompositionEdit replacement{CompositionEdit::Kind::Animal,
+                world?world->faunaProfiles[slot]:species_habitat::Profile::Standard,slot,source};
+            if(canEditComposition(replacement))entry.composition=replacement;
+        }
         planetInventory.push_back(std::move(entry));
     }
     size_t cities=0;
@@ -403,8 +396,11 @@ static void executeInventoryAction(RowCommand command,const InventoryEntry& entr
         return;
     case RowCommand::EditSeed:openEditor({},{},entry.seedChoice);return;
     case RowCommand::Observe:
-        if(observeWildlifeSpecies(entry.wildlife))closePlanetInventory();
-        else inventoryFeedback=notice;
+        if(observeWildlifeSpecies({record.mKey.internalValue,entry.wildlife,entry.wildlifeGroup}))closePlanetInventory();
+        else{
+            inventoryFeedback=notice;
+            fillPlanetInventory(record);
+        }
         return;
     case RowCommand::ApplyTask:applyInventoryTask(record,*entry.task);return;
     case RowCommand::EditEntry:openEditor(entry.branch,{},entry.copySource,entry.floraSlot,entry.composition);return;

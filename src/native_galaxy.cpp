@@ -9,6 +9,10 @@
 #include "universe/commands.h"
 #include "universe/hud.h"
 #include "universe/persistence.h"
+#include "universe/planet_lookup.h"
+#ifdef SPORE_CORE_PLAYTEST
+#include "universe/campaign_format.h"
+#endif
 
 namespace native_galaxy {
 using namespace detail;
@@ -27,7 +31,57 @@ void init(const std::filesystem::path& directory){
     registerCameras();
 }
 #ifdef SPORE_CORE_PLAYTEST
+static void observeCampaignOrbit(const std::filesystem::path& directory){
+    if(!std::filesystem::exists(directory/"campaign-e2e.flag"))return;
+    const auto* star=Simulator::GetActiveStar();
+    const auto* record=selectedRecord();
+    static std::string previous;
+    if(!campaign || !star || !star->mpStarRecord || !star->mpSolarSystem || !record || stageExitSave ||
+       !view.open || universeOpen || viewingColony ||
+       view.overlay!=season_view::UniverseOverlay::None || Simulator::GetCurrentContext()!=SpaceContext::SolarSystem){
+        previous.clear();
+        return;
+    }
+    const auto* stored=selectedWorld();
+    const World local=stored?World{}:snapshot(*record);
+    const auto& world=stored?*stored:local;
+    if(view.title!=world.name)return;
+    const auto& orbit=record->mOrbit;
+    std::ostringstream row;
+    row.precision(9);
+    row<<GetCurrentProcessId()<<' '<<*campaign<<' '<<star->mpStarRecord->mKey.internalValue<<' '<<*selected<<' '
+       <<view.terraforming<<' '<<world.climate.temperature<<' '<<world.climate.atmosphere<<' '<<world.water<<' '
+       <<record->mTemperatureScore<<' '<<record->mAtmosphereScore<<' '<<record->mWaterScore<<' '<<orbit.mbNullOrbit;
+    // The SDK leaves the shape and cache uninitialized for null orbits.
+    if(!orbit.mbNullOrbit)
+        row<<' '<<orbit.mCache.mSemiMajorAxis<<' '<<orbit.mPeriod<<' '
+           <<orbit.mPerihelion.x<<' '<<orbit.mPerihelion.y<<' '<<orbit.mPerihelion.z<<' '
+           <<orbit.mPlaneNormal.x<<' '<<orbit.mPlaneNormal.y<<' '<<orbit.mPlaneNormal.z<<' '<<orbit.mEccentricity;
+    // Same choices as the HUD, rather than the star's records, which retain destroyed orbit slots.
+    row<<" |";
+    for(const auto& choice:worlds)row<<' '<<choice.id;
+    row<<" |";
+    for(const auto& planet:star->mpSolarSystem->mPlanets)
+        if(planet && planet->mpPlanetRecord &&
+           planet->mGraphicRepresentationMode!=Simulator::PlanetRepresentationMode::Nothing)
+            row<<' '<<planet->mpPlanetRecord->mKey.internalValue;
+    row<<'|';
+    if(view.terraforming){
+        for(size_t i=0;i<view.terrain.size();++i){
+            if(i)row<<'\t';
+            row<<utf8(view.terrain[i]);
+        }
+    }
+    if(previous!=row.str()){
+        const auto snapshot=row.str();
+        std::ofstream output(directory/"campaign-orbit.tsv",std::ios::app);
+        output<<snapshot<<'\n';
+        output.close();
+        if(output)previous=snapshot;
+    }
+}
 void observeLineage(const std::filesystem::path& directory){
+    observeCampaignOrbit(directory);
     const auto* world=selectedWorld();
     static std::string previous;
     if(!stageActive()){previous.clear();return;}
@@ -169,7 +223,8 @@ void exit(){
     galaxy_universe::release();
     restoreLandingSpecies();
     if(separate)game_window::setStageActive(false);
-    visible=open=playing=separate=leaving=false;
+    visible=open=playing=separate=false;
+    stageExitSave.reset();
     openingUniverse=false;
     overlay=season_view::UniverseOverlay::None;
     viewingColony=false;
@@ -198,10 +253,14 @@ void exit(){
     cityProfileRetry.reset();
     orbitalBlast.reset();
     planetDraft.reset();
+    planetDirectory={};
+    resetPlanetLookup();
     attachedSystem.reset();
     appliedPlanetDesign.reset();
     nearbyStars.clear();starIndex=0;
-    editor.reset();campaign.reset();selected.reset();
+    editor.reset();
+    clearEmergenceEditors();
+    campaign.reset();selected.reset();
     species={};traits={};notice.clear();lastNotice.clear();noticeExpires=0;regionalNotice.clear();saveFile.clear();
     worldsByPlanetId.clear();diplomacyCursor.reset();surveyedSystems.clear();contacts.clear();worlds.clear();view={};
     surveys.clear();queuedSystems.clear();systemPositions.clear();
@@ -229,12 +288,13 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         game_window::setStageActive(true);
         trace(resumedSurface?"atlas-stage-resumed-on-surface":"atlas-stage-resumed");
     }
-    if(leaving){
+    if(stageExitSave){
         if(mode!=kGameSpace){exit();return;}
         if(native_solar::universeQuitPending())return;
-        leaving=false;
         overlay=season_view::UniverseOverlay::None;
-        notice=L"Выход прервался. Вселенная сохранена.";
+        notice=*stageExitSave==StageExitSave::Saved?L"Выход прервался. Вселенная сохранена.":
+            L"Выход прервался. Запись Вселенной заблокирована.";
+        stageExitSave.reset();
         trace("atlas-stage-exit-interrupted");
     }
     if(updateEditor(mode,pressed[VK_ESCAPE]))return;
@@ -332,6 +392,14 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     }
     restoreCreatedPlanets(context);
     findWorlds(context);
+    if(overlay==season_view::UniverseOverlay::PlanetLookup){
+        const auto action=pressed[VK_ESCAPE]?UniverseAction::Toggle:pointerAction;
+        pointerAction=UniverseAction::None;
+        perform(action);
+        updatePlanetLookup(context);
+        refresh(context);
+        return;
+    }
     if(resumePlanet){
         const auto now=GetTickCount64();
         const auto planet=*resumePlanet;
@@ -369,7 +437,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         if(record && appliedPlanetDesign!=record->mKey.internalValue){
             const auto world=worldsByPlanetId.find(record->mKey.internalValue);
             if(world!=worldsByPlanetId.end() && world->second.design &&
-               galaxy_planet_native::applyTerrain(*record,*world->second.design)){
+               galaxy_planet_native::terrainReady(*record)){
                 appliedPlanetDesign=record->mKey.internalValue;
                 trace("atlas-created-planet-terrain");
             }
@@ -415,7 +483,6 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     if(requestedWildlife && borrowedSurface && context==SpaceContext::Planet && !liftDeadline &&
        GetTickCount64()-surfaceReadySince>=surfaceSettleMs){
         if(focusSurfaceSpecies(*requestedWildlife))trace("atlas-requested-wildlife-focused");
-        else notice=L"Модель этого вида пока недоступна на поверхности.";
         requestedWildlife.reset();
     }
     if(openingUniverse){
@@ -488,6 +555,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         }
     }
     refresh(viewingColony?SpaceContext::Planet:context);
+    if(openNextEmergenceEditor())return;
     if(clickedNative){
         const auto subject=clickedNative;
         clickedNative.reset();
@@ -503,14 +571,14 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     if(clickedSubject){
         const auto subject=clickedSubject;
         clickedSubject.reset();
-        if(overlay==season_view::UniverseOverlay::None && (viewingColony || populationView) && !surfaceToolPending()){
+        const auto* world=selectedWorld();
+        const auto* branch=world && world->lineage.fromCell?selection::livingBranch(world->ecosystem,subject->branch):nullptr;
+        if(overlay==season_view::UniverseOverlay::None && (viewingColony || populationView) && !surfaceToolPending() &&
+           branch && subject->cell==viewingColony && subject->cell==(branch->stage==evolution::Stage::Cell)){
             observedPlanet=selected;
             observedResident.reset();
             observedBranch=subject->branch;
-            if(selected){
-                const auto it=worldsByPlanetId.find(*selected);
-                if(it!=worldsByPlanetId.end())it->second.oceanEvent.clear();
-            }
+            worldsByPlanetId.at(*selected).oceanEvent.clear();
             notice=L"Особь выбрана. «Редактировать» откроет её в редакторе.";
             refresh(SpaceContext::Planet);
         }
@@ -533,7 +601,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     if(landingTarget || leaveAfterLift)action=UniverseAction::None;
     pointerAction=UniverseAction::None;
     perform(action);
-    if(editor || leaving){visible=false;return;}
+    if(editor || stageExitSave){visible=false;return;}
     if(playing && overlay==season_view::UniverseOverlay::None && !surfaceToolPending()){
         elapsed+=dt;
         if(evolution::simulationDue(playing,elapsed)){
@@ -604,9 +672,9 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
             L"Готовим обзор планеты…",L"",false,-1,true,season_view::SolarShot::UniverseTransition);
         return;
     }
-    if(leaving || openingUniverse){
-        season_view::drawSolarHud(device,layout(size.x,size.y),leaving?L"Выход в главное меню":L"Вселенная",
-            leaving?L"Закрываем Вселенную…":L"Открываем обзор Вселенной…",L"",false,-1,true,
+    if(stageExitSave || openingUniverse){
+        season_view::drawSolarHud(device,layout(size.x,size.y),stageExitSave?L"Выход в главное меню":L"Вселенная",
+            stageExitSave?L"Закрываем Вселенную…":L"Открываем обзор Вселенной…",L"",false,-1,true,
             season_view::SolarShot::UniverseTransition);
         return;
     }
@@ -771,6 +839,10 @@ bool pointerUp(float x,float y,int width,int height){
     return true;
 }
 void textInput(wchar_t character){
+    if(overlay==season_view::UniverseOverlay::PlanetLookup){
+        typePlanetLookup(character);
+        return;
+    }
     if(!planetDraft || !planetDraft->naming)return;
     auto& name=planetDraft->design.name;
     if(character==L'\b'){

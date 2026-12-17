@@ -8,6 +8,34 @@
 #include "persistence.h"
 
 namespace native_galaxy::detail {
+namespace {
+struct EmergenceEditors {
+    uint32_t planet;
+    selection::EmergedBranches branches;
+};
+std::optional<EmergenceEditors> pendingEmergence;
+}
+void clearEmergenceEditors(){pendingEmergence.reset();}
+bool openNextEmergenceEditor(){
+    if(editor || !pendingEmergence)return false;
+    const auto* world=selectedWorld();
+    if(selected!=pendingEmergence->planet || !world || world->destroyed || !world->lineage.fromCell || saveBlocked){
+        clearEmergenceEditors();
+        trace("atlas-emergence-editors-cancelled");
+        return false;
+    }
+    const auto branch=selection::takeEmergenceEditorBranch(world->ecosystem,pendingEmergence->branches);
+    if(pendingEmergence->branches.none())clearEmergenceEditors();
+    if(!branch)return false;
+    cancelPointer();
+    openEditor(*branch);
+    return true;
+}
+void queueEmergenceEditors(uint32_t planet,selection::EmergedBranches branches){
+    pendingEmergence=EmergenceEditors{planet,branches};
+    openNextEmergenceEditor();
+}
+
 bool editsPlant(const EditorVisit& visit){
     return visit.plant || (visit.composition && visit.composition->kind==CompositionEdit::Kind::Plant);
 }
@@ -119,6 +147,7 @@ bool waitingForNativeGameplay(){
 void editorNotOpened(const wchar_t* message,const char* event){
     const bool returnToOcean=editor->returnToOcean;
     const auto returnInventory=editor->inventory;
+    playing=editor->wasPlaying;
     restoreSurfaceEditorCamera(*editor);
     editor.reset();
     game_window::setStageActive(true);
@@ -157,6 +186,7 @@ bool submitEditor(){
 void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject> native,ResourceKey copySource,
                 std::optional<size_t> floraSlot,std::optional<CompositionEdit> composition){
     EditorVisit visit;
+    visit.wasPlaying=playing;
     const auto* world=selectedWorld();
     ResourceKey source=copySource;
     bool convertEditedCell=false;
@@ -242,18 +272,18 @@ void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject>
         visit.target=planet->mKey.internalValue;
         playing=false;
     }else if(branchIndex){
-        if(!world || !world->lineage.fromCell || *branchIndex>=world->ecosystem.branches.size() || saveBlocked)return;
-        const auto& branch=world->ecosystem.branches[*branchIndex];
-        if(!branch.count)return;
+        if(!world || !world->lineage.fromCell || saveBlocked)return;
+        const auto* branch=selection::livingBranch(world->ecosystem,*branchIndex);
+        if(!branch)return;
         visit.target=selected;
         visit.branch=branchIndex;
-        visit.cell=branch.stage==evolution::Stage::Cell;
-        visit.emergence=branch.stage==evolution::Stage::Creature && !branch.landModel.instance;
+        visit.cell=branch->stage==evolution::Stage::Cell;
+        visit.emergence=branch->stage==evolution::Stage::Creature && !branch->landModel.instance;
         visit.returnToOcean=visit.cell && viewingColony;
         // Built-in seeds have separate cell and land templates. Open the same land
         // model that the herd uses on cancel. Player-edited cells keep their own body.
-        convertEditedCell=visit.emergence && branch.cellModel.instance!=0;
-        source=visit.cell || convertEditedCell?galaxy_surface::cellModel(branch):galaxy_surface::landModel(branch);
+        convertEditedCell=visit.emergence && branch->cellModel.instance!=0;
+        source=visit.cell || convertEditedCell?galaxy_surface::cellModel(*branch):galaxy_surface::landModel(*branch);
         playing=false;
     }
     EditorRequestPtr request=new Editors::EditorRequest();
@@ -541,15 +571,24 @@ void applyEditorResult(const EditorVisit& visit,const ResourceKey& key){
     if(target && branch){
         if(const auto entry=worldsByPlanetId.find(*target);entry!=worldsByPlanetId.end()){
             auto& world=entry->second;
+            const auto* living=selection::livingBranch(world.ecosystem,*branch);
+            if(world.destroyed || !world.lineage.fromCell || !living ||
+               cell!=(living->stage==evolution::Stage::Cell) ||
+               (visit.emergence && living->stage!=evolution::Stage::Creature)){
+                resumeCellEditor(returnToOcean);
+                notice=L"Копия сохранена в Споропедии. Выбранная линия больше недоступна.";
+                trace("atlas-editor-branch-unavailable");
+                return;
+            }
             auto previous=world;
             uint32_t color=0;
             const auto [speed,attack]=individualTraits(key,cell,&color);
-            if((visit.emergence || world.playerHerd==branch) && *branch<world.ecosystem.branches.size() && key.typeID==TypeIDs::crt){
+            if((visit.emergence || world.playerHerd==branch) && key.typeID==TypeIDs::crt){
                 auto& descendant=world.ecosystem.branches[*branch];
                 descendant.landModel={key.instanceID,key.typeID,key.groupID};
                 descendant.speed=speed;
                 descendant.attack=attack;
-                if(world.playerFounded)world.playerHerd=branch;
+                if(world.playerFounded && !world.playerHerd)world.playerHerd=branch;
                 syncLeader(world);
                 if(!save()){world=std::move(previous);return;}
                 stopPopulationView();
@@ -561,6 +600,7 @@ void applyEditorResult(const EditorVisit& visit,const ResourceKey& key){
                 syncLeader(world);
                 notice=L"Новая ветвь · Скорость "+std::to_wstring(speed)+L" · Атака "+std::to_wstring(attack);
                 if(save()){
+                    discardExtinctBranchSelection(*target,world);
                     if(!cell)stopPopulationView();
                     else{
                         auto confirmation=std::move(notice);
