@@ -12,6 +12,8 @@
 <!-- При добавлении или правке CHANGELOG оставьте пункт ниже и отметьте после проверки. For changelog edits, keep and check the item below. -->
 - [ ] Каждая изменённая запись стоит в группе своей аудитории и кратко объясняет результат без чтения диффа. / Each edited entry is in its audience’s section and briefly explains the outcome without requiring the diff.
 
+<!-- Для игровых правок вставьте итоговые строки E2E-run из tests/combined_coverage.py local. Если сценарий достаточен без расширения, укажите E2E-reuse с причиной для ревью. See CONTRIBUTING.en.md for the E2E format. -->
+
 ## Что осталось проверить / Remaining checks
 
 <!-- Если нужна проверка сопровождающего, назовите конкретный сценарий. Otherwise delete this section. -->

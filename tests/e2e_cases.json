@@ -1,0 +1,47 @@
+{
+  "cases": {
+    "wheel": ["wheel_campaign", [], ["wheel.cancel", "wheel.reload", "wheel.old-slot"]],
+    "core": ["core_campaign", [], ["core.early-exit", "core.decline", "core.accept", "core.reload"]],
+    "save.recovery": ["core_campaign", ["--corrupt-atlas", "{archive}"], ["save.refusal", "save.restored"]],
+    "lineage": ["atlas_lineage", [], ["editor.save", "herd.reentry", "lineage.reload"]],
+    "editor.cancel": ["atlas_lineage", ["--keep-default-appearance"], ["editor.cancel", "herd.reentry", "lineage.reload"]],
+    "editor.surface": ["atlas_lineage", ["--from-emergence", "{emergence}", "--surface-editor"], ["editor.save", "surface.cancel", "surface.save"]],
+    "inventory": ["atlas_lineage", ["--from-emergence", "{emergence}", "--inventory-return"], ["inventory.return", "inventory.reset"]],
+    "landing": ["atlas_lineage", ["--surface-fixture", "{surface}", "--planet", "{planet}", "--require-native-herd"], ["landing.repeat"]],
+    "flood": ["atlas_lineage", ["--surface-fixture", "{surface}", "--planet", "{planet}", "--expect-submerged"], ["flood.recovery", "landing.repeat"]]
+  },
+  "routes": {
+    "native_menu": ["wheel", "core", "save.recovery"],
+    "native_save_card": ["wheel"],
+    "native_solar": ["core", "wheel", "lineage"],
+    "native_solar_mission": ["core"],
+    "native_solar_entry": ["core", "wheel"],
+    "mod galaxy_universe universe/dependencies universe/sdk_bindings": ["wheel", "core", "lineage"],
+    "native_galaxy": ["wheel", "core", "lineage", "flood", "inventory"],
+    "universe/state": ["wheel", "core", "lineage", "flood"],
+    "universe/persistence universe/campaign_format universe/campaign_types": ["save.recovery", "core", "lineage"],
+    "universe/editor universe/species_models": ["lineage", "editor.cancel", "editor.surface", "inventory"],
+    "universe/inventory universe/inventory_actions": ["inventory", "editor.surface"],
+    "universe/navigation galaxy_selection": ["wheel", "lineage", "inventory"],
+    "universe/hud": ["wheel", "lineage", "inventory", "editor.cancel"],
+    "universe/commands": ["wheel", "lineage", "inventory", "core", "flood"],
+    "universe/surface_tools galaxy_planet_native galaxy_surface": ["landing", "flood", "lineage"],
+    "galaxy_planet_design": ["landing", "flood"],
+    "galaxy_native_herds galaxy_wildlife galaxy_species_habitat galaxy_planet_preview": ["landing", "lineage"],
+    "galaxy_wildlife_view": ["landing", "lineage", "flood"],
+    "universe/wildlife": ["landing", "lineage", "editor.surface", "flood"],
+    "galaxy_camera galaxy_camera_native": ["landing"],
+    "universe/camera": ["landing", "editor.surface"],
+    "galaxy_stage galaxy_evolution galaxy_ecology galaxy_ocean galaxy_society": ["lineage"],
+    "galaxy_food_web": ["lineage", "inventory"],
+    "universe/world": ["lineage", "editor.surface"],
+    "universe/generation": ["lineage", "core"],
+    "game_window scene": ["wheel", "lineage"],
+    "space_skin": ["wheel", "lineage", "editor.surface"]
+  },
+  "gaps": {
+    "galaxy_expedition galaxy_routes": "Expedition arrival and persistence",
+    "work_party": "Visible delivery by gatherers",
+    "fauna living_campaign living_stage planet_flight season season_camera season_course season_view sector_save terrain3d world": "Legacy Living Planet modes"
+  }
+}

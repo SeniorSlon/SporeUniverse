@@ -7,34 +7,14 @@ pushd "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer" || exit /b 1
 for /f "usebackq delims=" %%V in (`vswhere.exe -latest -version "[17.0,18.0)" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "LP_VS=%%V"
 popd
 if not defined LP_VS (echo Visual Studio 2022 C++ Win32 tools are required. & exit /b 1)
-call "%LP_VS%\Common7\Tools\VsDevCmd.bat" -arch=x86 -host_arch=x64 >nul || exit /b 1
+set "LP_ARCH=x86"
+if /i "%1"=="coverage" set "LP_ARCH=x64"
+call "%LP_VS%\Common7\Tools\VsDevCmd.bat" -arch=%LP_ARCH% -host_arch=x64 >nul || exit /b 1
 if not exist build mkdir build
 if /i "%1"=="compile-only" goto compile_mod
 if /i "%2"=="dll-only" goto compile_mod
-cl /nologo /std:c++17 /EHsc /utf-8 /W4 tests\world_tests.cpp /Fobuild\world_tests.obj /Febuild\world_tests.exe || exit /b 1
-build\world_tests.exe || exit /b 1
-cl /nologo /std:c++17 /EHsc /utf-8 /W4 /DNOMINMAX tests\season_tests.cpp src\season.cpp /Fobuild\ /Febuild\season_tests.exe || exit /b 1
-build\season_tests.exe || exit /b 1
-cl /nologo /std:c++17 /EHsc /utf-8 /W4 /DNOMINMAX tests\season_camera_tests.cpp src\season_camera.cpp /Fobuild\ /Febuild\season_camera_tests.exe || exit /b 1
-build\season_camera_tests.exe || exit /b 1
-cl /nologo /std:c++17 /EHsc /utf-8 /W4 /DNOMINMAX tests\planet_flight_tests.cpp /Fobuild\ /Febuild\planet_flight_tests.exe || exit /b 1
-build\planet_flight_tests.exe || exit /b 1
-cl /nologo /std:c++17 /EHsc /utf-8 /W4 tests\native_solar_entry_tests.cpp /Fobuild\ /Febuild\native_solar_entry_tests.exe || exit /b 1
-build\native_solar_entry_tests.exe || exit /b 1
-cl /nologo /std:c++17 /EHsc /utf-8 /W4 tests\galaxy_ecology_tests.cpp /Fobuild\galaxy_ecology_tests.obj /Febuild\galaxy_ecology_tests.exe || exit /b 1
-build\galaxy_ecology_tests.exe || exit /b 1
-cl /nologo /std:c++17 /EHsc /utf-8 /W4 tests\galaxy_evolution_tests.cpp /Fobuild\galaxy_evolution_tests.obj /Febuild\galaxy_evolution_tests.exe || exit /b 1
-build\galaxy_evolution_tests.exe || exit /b 1
-cl /nologo /std:c++17 /EHsc /utf-8 /W4 tests\galaxy_ocean_tests.cpp /Fobuild\galaxy_ocean_tests.obj /Febuild\galaxy_ocean_tests.exe || exit /b 1
-build\galaxy_ocean_tests.exe || exit /b 1
-cl /nologo /std:c++17 /EHsc /utf-8 /W4 tests\galaxy_society_tests.cpp /Fobuild\galaxy_society_tests.obj /Febuild\galaxy_society_tests.exe || exit /b 1
-build\galaxy_society_tests.exe || exit /b 1
-cl /nologo /std:c++17 /EHsc /utf-8 /W4 tests\galaxy_expedition_tests.cpp /Fobuild\galaxy_expedition_tests.obj /Febuild\galaxy_expedition_tests.exe || exit /b 1
-build\galaxy_expedition_tests.exe || exit /b 1
-cl /nologo /std:c++17 /EHsc /utf-8 /W4 tests\galaxy_species_habitat_tests.cpp /Fobuild\galaxy_species_habitat_tests.obj /Febuild\galaxy_species_habitat_tests.exe || exit /b 1
-build\galaxy_species_habitat_tests.exe || exit /b 1
-cl /nologo /std:c++17 /EHsc /utf-8 /W4 tests\galaxy_wildlife_habitat_tests.cpp /Fobuild\galaxy_wildlife_habitat_tests.obj /Febuild\galaxy_wildlife_habitat_tests.exe || exit /b 1
-build\galaxy_wildlife_habitat_tests.exe || exit /b 1
+if /i "%1"=="coverage" goto coverage
+python tests\cpp_suites.py || exit /b 1
 if "%1"=="test" exit /b 0
 :compile_mod
 set "SDK=%CD%\.deps\Spore-ModAPI"
@@ -68,3 +48,7 @@ exit /b %LP_RESULT%
 :candidate
 python tools/check_release.py --build-dll
 exit /b %errorlevel%
+
+:coverage
+build\check-env\Scripts\python.exe tests\coverage_report.py "%~2" || exit /b 1
+exit /b 0

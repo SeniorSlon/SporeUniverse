@@ -3,20 +3,53 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
 permissions:
   contents: read
 jobs:
+  e2e-requirements:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check game scenarios and reported runs
+        shell: cmd
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python tests/e2e.py plan "%BASE_SHA%" --event "%GITHUB_EVENT_PATH%"
   fast-tests:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: check.cmd
         shell: cmd
+      - name: Compare coverage with the PR base
+        if: github.event_name == 'pull_request'
+        shell: cmd
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set "PATH=C:\Program Files\LLVM\bin;%PATH%"
+          call build.cmd coverage "%BASE_SHA%"
+      - name: Verify combined coverage and compare with the base
+        if: github.event_name == 'pull_request'
+        shell: cmd
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python tests/combined_coverage.py check "%BASE_SHA%" --event "%GITHUB_EVENT_PATH%"
   game-compile:
     runs-on: windows-2022
     steps:
