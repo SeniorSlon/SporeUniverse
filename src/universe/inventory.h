@@ -8,6 +8,7 @@ struct RowAction {
     const wchar_t* label=nullptr;
 };
 struct InventoryActions { RowAction primary,secondary; };
+std::optional<HerdTransfer> planHerdTransfer(const World& origin,const World& destination,unsigned count);
 InventoryActions inventoryActions(const InventoryEntry& entry,InventoryTab tab,
                                   std::optional<InventoryTask> preview,bool blocked);
 InventoryActions currentInventoryActions(const InventoryEntry& entry);

@@ -33,7 +33,7 @@ struct InventoryReturn {
 };
 struct EditorVisit {
     std::vector<ecology::Asset> before;
-    bool entered=false;
+    bool entered=false,wasPlaying=false;
     std::optional<uint32_t> target;
     std::optional<unsigned> branch;
     std::optional<NativeSubject> native;
@@ -58,11 +58,12 @@ struct WorldChoice { uint32_t id; cPlanetRecord* record; };
 
 extern std::filesystem::path folder,saveFile;
 extern std::map<uint32_t,World> worldsByPlanetId;
+extern PlanetDirectory planetDirectory;
 extern std::map<Graphics::Model*,ModelPtr> hiddenSettlementModels;
 extern std::optional<uint32_t> diplomacyCursor;
 extern std::set<uint32_t> surveyedSystems;
 extern std::set<uint32_t> queuedSystems;
-struct Survey {cStarRecordPtr star;uint32_t galaxy;};
+struct Survey {cStarRecordPtr star;uint32_t galaxy;unsigned attemptsLeft=3;};
 extern std::deque<Survey> surveys;
 extern std::map<uint32_t,Math::Vector3> systemPositions;
 extern std::set<std::pair<uint32_t,uint32_t>> contacts;
@@ -95,6 +96,15 @@ struct PlanetDraft {
 extern std::optional<PlanetDraft> planetDraft;
 enum class InventoryTask { RestorePlants, Adapt, Relocate };
 using season_view::InventoryTab;
+struct WildlifeGroup {
+    unsigned slot;
+    species_habitat::Profile profile;
+};
+struct WildlifeObservation {
+    uint32_t planet;
+    ResourceKey key;
+    std::optional<WildlifeGroup> group;
+};
 struct InventoryEntry {
     std::wstring name,status;
     std::optional<unsigned> branch;
@@ -105,6 +115,7 @@ struct InventoryEntry {
     ResourceKey artwork;
     std::optional<CompositionEdit> composition;
     ResourceKey seedChoice;
+    std::optional<WildlifeGroup> wildlifeGroup;
 };
 struct HerdTransfer {
     wildlife::State origin,destination;
@@ -139,7 +150,9 @@ extern season_view::UniverseView view;
 extern SpaceContext previousContext;
 extern std::wstring notice,lastNotice,regionalNotice;
 extern ULONGLONG noticeExpires;
-extern bool visible,open,playing,saveBlocked,separate,leaving;
+extern bool visible,open,playing,saveBlocked,separate;
+enum class StageExitSave { Saved, Blocked };
+extern std::optional<StageExitSave> stageExitSave;
 extern season_view::UniverseOverlay overlay;
 extern ULONGLONG historyDeadline;
 extern bool historyReady,historyClosePressed;
@@ -175,7 +188,7 @@ extern ULONGLONG nextLift;
 extern ULONGLONG orbitSince;
 extern std::optional<uint32_t> staffPlanet;
 extern std::optional<uint32_t> staffAfterLanding;
-extern std::optional<ResourceKey> requestedWildlife;
+extern std::optional<WildlifeObservation> requestedWildlife;
 extern bool wildlifeDirty;
 extern ULONGLONG nextWildlifeSetup;
 struct NativeAppearanceUpdate {

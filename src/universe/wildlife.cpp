@@ -42,7 +42,7 @@ bool assignHabitatSpecies(const World& world,wildlife::State& population){
     for(auto& actor:population.animals){
         const auto& matching=actor.animal==food::Animal::Herbivore?herbivores:predators;
         const auto& slots=matching.empty()?usable:matching;
-        actor.species=slots[cursor[unsigned(actor.animal)]++%slots.size()];
+        wildlife::assignInitialSpecies(actor,slots[cursor[unsigned(actor.animal)]++%slots.size()]);
     }
     return true;
 }
@@ -81,7 +81,8 @@ void syncManagedWildlife(World& world){
     const auto firstNew=population.nextId;
     wildlife::reconcile(population,*world.foodWeb);
     for(auto& animal:population.animals)
-        if(animal.id>=firstNew)animal.species=species[unsigned(animal.animal)].value_or(fallback);
+        if(animal.id>=firstNew)
+            wildlife::assignInitialSpecies(animal,species[unsigned(animal.animal)].value_or(fallback));
 }
 void advanceManagedWildlife(World& world,float dt){
     auto& population=world.wildlifeHabitat->population;

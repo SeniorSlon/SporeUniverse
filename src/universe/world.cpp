@@ -1,6 +1,7 @@
 #include "camera.h"
 #include "world.h"
 #include "persistence.h"
+#include "campaign_format.h"
 
 namespace native_galaxy::detail {
 static std::optional<uint32_t> hiddenSettlementPlanet;
@@ -82,6 +83,17 @@ World snapshot(const cPlanetRecord& record){
     world.galaxy=activeGalaxy;
     return world;
 }
+void discardExtinctBranchSelection(uint32_t planet,const World& world){
+    const auto alive=[&](unsigned index){return world.lineage.fromCell && selection::livingBranch(world.ecosystem,index);};
+    if(observedPlanet==planet && observedBranch && !alive(*observedBranch)){
+        observedBranch.reset();
+        observedPlanet.reset();
+        trace("atlas-observed-branch-lost");
+    }
+    if(selected!=planet)return;
+    if(pickedSubject && !alive(pickedSubject->branch))pickedSubject.reset();
+    if(clickedSubject && !alive(clickedSubject->branch))clickedSubject.reset();
+}
 void destroyOrbitalPlanet(uint32_t target){
     auto* star=Simulator::GetActiveStar();
     auto* system=Simulator::GetActiveStarRecord();
@@ -100,6 +112,7 @@ void destroyOrbitalPlanet(uint32_t target){
         auto& world=entry->second;
         if(world.population.count || (world.foodWeb && (world.foodWeb->herbivores || world.foodWeb->predators)))
             publishDeath(world,L"Жизнь погибла при уничтожении планеты.");
+        auto bookmark=planetDirectory.bookmarks.extract(target);
         world.destroyed=true;
         world.population={};
         world.playerHerd.reset();
@@ -111,11 +124,13 @@ void destroyOrbitalPlanet(uint32_t target){
         world.provisionalWildlifeGround=false;
         world.staffOfLife=false;
         if(!save()){
+            if(!bookmark.empty())planetDirectory.bookmarks.insert(std::move(bookmark));
             if(inserted)worldsByPlanetId.erase(entry);
             else world=std::move(previous);
             return;
         }
 
+        discardExtinctBranchSelection(target,world);
         const auto position=planet->GetPosition();
         const float radius=planet->mpSolarHitSphere?planet->mpSolarHitSphere->mRadius:planet->mPlanetScale;
         orbitalBlast=OrbitalBlast{system->mKey.internalValue,{position.x,position.y,position.z},
@@ -193,14 +208,7 @@ const wchar_t* dietLabel(const ResourceKey& key){
 }
 std::wstring recentWildlife(const World& world,ResourceKey key){
     key.typeID=TypeIDs::crt;
-    if(world.wildlifeHabitat){
-        unsigned count=0;
-        for(const auto& animal:world.wildlifeHabitat->population.animals){
-            const auto& model=world.faunaRoster[animal.species];
-            if(model.instanceID==key.instanceID && model.groupID==key.groupID)++count;
-        }
-        return std::to_wstring(count)+L" особей в пищевой сети";
-    }
+
     const auto entry=world.wildlifeSightings.find(key);
     if(entry==world.wildlifeSightings.end())return {};
     switch(entry->second){
@@ -287,18 +295,13 @@ std::optional<unsigned> findLivingWildlifeSpecies(const World& world,const Resou
     for(unsigned i=0;i<world.faunaRoster.size();++i){
         const auto& candidate=world.faunaRoster[i];
         if(candidate.instanceID==key.instanceID && candidate.groupID==key.groupID &&
-           std::any_of(world.wildlifeHabitat->population.animals.begin(),world.wildlifeHabitat->population.animals.end(),
-               [i](const auto& animal){return animal.species==i;}))return i;
+           livingWildlifeCount(world,i)>0)return i;
     }
     return {};
 }
-bool focusManagedWildlife(const World& world,const ResourceKey& key){
-    if(!world.wildlifeHabitat)return false;
-    const auto slot=key.instanceID?findLivingWildlifeSpecies(world,key):std::optional<unsigned>{};
-    if(key.instanceID && !slot)return false;
-    const auto& actors=world.wildlifeHabitat->population.animals;
-    if(std::none_of(actors.begin(),actors.end(),[&](const auto& actor){return !slot || actor.species==*slot;}) ||
-       !galaxy_wildlife_view::canFocus(key))return false;
+bool focusManagedWildlife(const World& world,std::optional<unsigned> slot){
+    if(!world.wildlifeHabitat || world.wildlifeHabitat->population.animals.empty() ||
+       (slot && !livingWildlifeCount(world,*slot)) || !galaxy_wildlife_view::canFocusAnimal(slot))return false;
     stopWildlife();
     stopPlanetOverview();
     stopSurfaceFlight();
@@ -322,12 +325,22 @@ bool catalogueWorld(cPlanetRecord& record,uint32_t galaxy){
     worldsByPlanetId.emplace(key,std::move(world));
     return true;
 }
+static bool catalogueGasGiant(const cPlanetRecord& record,uint32_t galaxy){
+    if(record.mType!=Simulator::PlanetType::GasGiant || record.IsDestroyed())return false;
+    if(planetDirectory.gasGiants.count(record.mKey.internalValue))return false;
+    auto name=worldName(record);
+    const auto encodedName=utf8(name);
+    if(encodedName.empty() || encodedName.size()>512)name=L"Газовый гигант";
+    return planetDirectory.gasGiants.try_emplace(record.mKey.internalValue,GasGiant{std::move(name),galaxy}).second;
+}
 void discoverResidents(){
     const auto* star=Simulator::GetActiveStarRecord();
     if(saveBlocked || !star || worlds.empty() ||
        !surveyedSystems.emplace(star->mKey.internalValue).second)return;
-    for(const auto& choice:worlds)
+    for(const auto& choice:worlds){
         if(rocky(*choice.record))catalogueWorld(*choice.record,activeGalaxy);
+        else catalogueGasGiant(*choice.record,activeGalaxy);
+    }
 }
 void queueRegionalSurvey(){
     if(saveBlocked)return;
@@ -347,17 +360,27 @@ bool surveyNextSystem(){
     auto survey=std::move(surveys.front());
     surveys.pop_front();
     const auto key=survey.star->mKey.internalValue;
-    queuedSystems.erase(key);
-    if(surveyedSystems.count(key))return false;
-    manager->RequirePlanetsForStar(survey.star.get());
+    if(surveyedSystems.count(key)){
+        queuedSystems.erase(key);
+        return false;
+    }
+    if(survey.star->GetPlanetRecords().empty())manager->RequirePlanetsForStar(survey.star.get());
     const auto& planets=survey.star->GetPlanetRecords();
+    if(planets.empty() && --survey.attemptsLeft){
+        surveys.push_back(std::move(survey));
+        return false;
+    }
+    queuedSystems.erase(key);
     if(planets.empty()){
+        trace("atlas-background-system-survey-exhausted");
         return false;
     }
     systemPositions.try_emplace(key,survey.star->mPosition);
     bool changed=false;
     for(const auto& record:planets){
-        if(record && rocky(*record))changed=catalogueWorld(*record,survey.galaxy) || changed;
+        if(!record)continue;
+        const bool added=rocky(*record)?catalogueWorld(*record,survey.galaxy):catalogueGasGiant(*record,survey.galaxy);
+        changed=changed || added;
     }
     surveyedSystems.insert(key);
     if(changed)trace("atlas-background-system-surveyed");

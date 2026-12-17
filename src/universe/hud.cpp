@@ -5,9 +5,13 @@
 #include "inventory.h"
 #include "commands.h"
 #include "hud.h"
+#include "planet_lookup.h"
 #include "persistence.h"
 
 namespace native_galaxy::detail {
+static std::wstring waterPercentText(float water){
+    return std::to_wstring(evolution::waterPercent(water))+L"%";
+}
 std::optional<std::pair<uint32_t,uint32_t>> regionalContact(uint32_t galaxy){
     for(const auto& [a,b]:contacts){
         const auto first=worldsByPlanetId.find(a),second=worldsByPlanetId.find(b);
@@ -130,7 +134,8 @@ std::wstring planetGoal(const World& world){
     case Requirement::Met:break;
     }
     if(lineage.stage==Stage::Tribe || lineage.stage==Stage::Civilization){
-        if(world.water<.18f)return L"Снабжение остановлено · для урожая нужна вода.";
+        if(evolution::waterPercent(world.water)<evolution::minimumWaterPercent)
+            return L"Снабжение остановлено · для урожая нужна вода.";
         if(world.climate.atmosphere<.36f)return L"Снабжение остановлено · нужна более плотная атмосфера.";
         if(lineage.stage==Stage::Tribe && !world.society.foodDeliveries)
             return L"Следующий этап откроется после доставки продовольствия.";
@@ -170,6 +175,10 @@ void refresh(SpaceContext context){
     const World local=record && !stored?snapshot(*record):World{};
     const World* world=stored?stored:(record?&local:nullptr);
     previousContext=context;
+    if(overlay==season_view::UniverseOverlay::PlanetLookup){
+        showPlanetLookup(context);
+        return;
+    }
     if(!map && world){
         view.sceneEvent=viewingColony?world->oceanEvent:world->sceneEvent;
         if(usesLogistics(civicPopulation(*world)) && world->society.founded && !viewingColony){
@@ -197,7 +206,7 @@ void refresh(SpaceContext context){
         if(draft.naming)view.title+=L"│";
         view.namingPlanet=draft.naming;
         view.terrain={L"Температура "+percent(design.temperature),L"Атмосфера "+percent(design.atmosphere),
-            L"Вода "+percent(design.water)};
+            L"Вода "+waterPercentText(design.water)};
         view.planetEditor={terrains[unsigned(design.terrain)],L"Внешняя орбита "+percent(design.orbit),
             L"Радиус "+std::to_wstring(int(std::lround(draft.radius*57.29578f)))+L"°",L"Сила "+percent(draft.strength)};
         view.location=L"Мазки  "+std::to_wstring(design.brushes.size())+L" / "+std::to_wstring(planet_design::maxBrushes);
@@ -263,7 +272,7 @@ void refresh(SpaceContext context){
     if(terraforming){
         const auto percent=[](float value){return std::to_wstring(int(std::lround(value*100.f)))+L"%";};
         view.terrain={L"Температура  "+percent(world->climate.temperature),
-            L"Атмосфера  "+percent(world->climate.atmosphere),L"Вода  "+percent(world->water)};
+            L"Атмосфера  "+percent(world->climate.atmosphere),L"Вода  "+waterPercentText(world->water)};
         allow(UniverseAction::Cool,world->climate.temperature>0.f);allow(UniverseAction::Warm,world->climate.temperature<1.f);
         allow(UniverseAction::ThinAir,world->climate.atmosphere>0.f);allow(UniverseAction::ThickenAir,world->climate.atmosphere<1.f);
         allow(UniverseAction::Drain,world->water>0.f);allow(UniverseAction::AddWater,world->water<1.f);
@@ -271,6 +280,8 @@ void refresh(SpaceContext context){
     allow(UniverseAction::Observe,map || (!surface && landable));
     view.observe=universeOpen?L"Назад к звёздам":map?L"Во Вселенную":landable?L"К поверхности":L"";
     allow(UniverseAction::Summary,map);
+    allow(UniverseAction::PlanetLookup,(map || context==SpaceContext::SolarSystem) &&
+        !viewingColony && !landingTarget && !liftDeadline);
     if(viewingColony)view.observe.clear();
     else if(!map && !surface && world && world->population.count && world->lineage.stage==evolution::Stage::Cell){
         allow(UniverseAction::Observe,true);
@@ -306,7 +317,8 @@ void refresh(SpaceContext context){
     }
     if(!map && world){
         const auto& climate=world->climate;
-        if(world->population.count && world->water<.25f)view.climate=L"Мало воды";
+        const bool lowWater=evolution::waterPercent(world->water)<evolution::emergenceWaterPercent;
+        if(world->population.count && lowWater)view.climate=L"Мало воды";
         if(world->species.instanceID){
             if(world->lineage.fromCell){
                 view.species=world->population.count?L"Океан: "+std::to_wstring(selection::population(world->ecosystem,true))+
@@ -327,7 +339,7 @@ void refresh(SpaceContext context){
                 populationView?L"Существа пока вне поля зрения.":L"Ищем место обитания…"):
                 std::wstring(stageName(world->lineage.stage))+L" · "+census(*world)+
                 L" · Поколение "+std::to_wstring(world->generation)+L"\n"+
-                (world->lineage.stage==evolution::Stage::Cell && world->water<.25f?L"Мало воды для развития":
+                (world->lineage.stage==evolution::Stage::Cell && lowWater?L"Мало воды для развития":
                 quality<.28f?L"Среда губительна":p.adaptations?L"Потомки приспособились":L"Популяция развивается");
         }
     }else view.outcome=map?L"Выбери звезду на карте и приблизь её колёсиком.":L"В этой системе пока нет доступных миров.";
@@ -428,7 +440,7 @@ void refresh(SpaceContext context){
             const auto& branch=world->ecosystem.branches[unsigned(*leader)];
             view.milestone=L"Выход на сушу: "+std::to_wstring(std::min(100u,
                 branch.progress*100u/evolution::emergenceProgress))+L"%";
-            if(world->water<evolution::emergenceWater)view.milestone+=L" · Мало воды";
+            if(evolution::waterPercent(world->water)<evolution::emergenceWaterPercent)view.milestone+=L" · Мало воды";
             else if(world->climate.atmosphere<evolution::emergenceAtmosphere)view.milestone+=L" · Мало воздуха";
             else if(branch.count<evolution::emergencePopulation)
                 view.milestone+=L" · Мало особей";
@@ -449,12 +461,11 @@ void refresh(SpaceContext context){
         noticeExpires=now+noticeDurationMs;
     }
     if(now>=noticeExpires){notice.clear();lastNotice.clear();}
-    if(saveBlocked)view.outcome=L"Не удалось прочитать сохранение. Запись отключена.";
-    else if(!notice.empty()){
+    if(!notice.empty()){
         if(viewingColony)view.actionStatus=notice;
         else if(surface && borrowedSurface && !liftDeadline)view.milestone=notice;
         else if(!liftDeadline)view.outcome=notice;
-    }
+    }else if(saveBlocked)view.outcome=L"Не удалось прочитать сохранение. Запись отключена.";
     if(terraforming && record && !surface && notice.empty())
         view.milestone=L"Посох Жизни применится после посадки. Уничтожение — с орбиты.";
     if(overlay==season_view::UniverseOverlay::PlanetInventory && record && inventoryWorld==record->mKey.internalValue){
@@ -476,7 +487,7 @@ void refresh(SpaceContext context){
             view.milestone=L"Выбор подготовит вид. Чтобы заселить планету, нажми «Заселить» на орбите.";
         const auto percent=[](float value){return std::to_wstring(int(std::lround(value*100.f)))+L"%";};
         if(world)view.details=L"Температура "+percent(world->climate.temperature)+L" · атмосфера "+
-            percent(world->climate.atmosphere)+L" · вода "+percent(world->water);
+            percent(world->climate.atmosphere)+L" · вода "+waterPercentText(world->water);
         if(world && world->foodWeb && inventoryTab==InventoryTab::Ecology)
             view.details+=L" · запасы "+std::to_wstring(world->foodWeb->supplies)+L"/"+std::to_wstring(food::maximumSupplies);
         if(inventoryTab==InventoryTab::Colonies){

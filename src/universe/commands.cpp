@@ -7,6 +7,7 @@
 #include "inventory.h"
 #include "commands.h"
 #include "persistence.h"
+#include "planet_lookup.h"
 
 namespace native_galaxy::detail {
 void startStaffOnSurface(){
@@ -30,10 +31,10 @@ void startStaffOnSurface(){
 }
 bool editableObservedBranch(){
     const auto* world=selectedWorld();
-    if(!observedBranch || !world || *observedBranch>=world->ecosystem.branches.size())return false;
-    const auto& branch=world->ecosystem.branches[*observedBranch];
-    return branch.count && (viewingColony?branch.stage==evolution::Stage::Cell:
-        borrowedSurface && populationView && branch.stage!=evolution::Stage::Cell);
+    if(!observedPlanet || observedPlanet!=selected || !observedBranch || !world || !world->lineage.fromCell)return false;
+    const auto* branch=selection::livingBranch(world->ecosystem,*observedBranch);
+    return branch && (viewingColony?branch->stage==evolution::Stage::Cell:
+        borrowedSurface && populationView && branch->stage!=evolution::Stage::Cell);
 }
 void perform(UniverseAction action){
     if(action==UniverseAction::None || action==UniverseAction::Panel)return;
@@ -63,6 +64,10 @@ void perform(UniverseAction action){
         if(action==UniverseAction::Toggle)overlay=season_view::UniverseOverlay::None;
         return;
     }
+    if(overlay==season_view::UniverseOverlay::PlanetLookup){
+        handlePlanetLookupAction(action);
+        return;
+    }
     if(overlay==season_view::UniverseOverlay::PlanetInventory){
         handleInventoryAction(action);
         return;
@@ -89,22 +94,24 @@ void perform(UniverseAction action){
         return;
     }
     if(action==UniverseAction::LeaveStage){
-        if(!saveBlocked && !save()){
+        const auto atlasSave=saveBlocked?StageExitSave::Blocked:StageExitSave::Saved;
+        if(atlasSave==StageExitSave::Saved && !save()){
             notice=L"Вселенную не удалось сохранить. Попробуйте выйти снова.";
             overlay=season_view::UniverseOverlay::None;
             trace("atlas-stage-exit-save-failed");
             return;
         }
-        if(Simulator::GetCurrentContext()==SpaceContext::Planet && !saveBlocked){
+        if(Simulator::GetCurrentContext()==SpaceContext::Planet && atlasSave==StageExitSave::Saved){
             leaveAfterLift=true;
             overlay=season_view::UniverseOverlay::None;
             navigate(false);
             trace("atlas-stage-exit-lifting");
-        }else startStageExit();
+        }else startStageExit(atlasSave);
         return;
     }
     if(!open || !view.enabled[size_t(action)])return;
     switch(action){
+    case UniverseAction::PlanetLookup:openPlanetLookup();return;
     case UniverseAction::Summary:overlay=season_view::UniverseOverlay::Summary;return;
     case UniverseAction::Previous:case UniverseAction::Next:{
         if(universeOpen && !galaxies.empty()){
@@ -192,6 +199,7 @@ void perform(UniverseAction action){
         }
         return;
     case UniverseAction::Scale:
+        if(borrowedSurface && refreshNativeSettlement(SettlementLift::Retry))return;
         if(borrowedSurface)attemptedSettlementRefresh.reset();
         navigate(false);
         return;
@@ -219,7 +227,7 @@ void perform(UniverseAction action){
         addJournal(*world,L"Изменена среда · температура "+
             std::to_wstring(int(std::lround(world->climate.temperature*100)))+L"% · воздух "+
             std::to_wstring(int(std::lround(world->climate.atmosphere*100)))+L"% · вода "+
-            std::to_wstring(int(std::lround(world->water*100)))+L"%.");
+            std::to_wstring(evolution::waterPercent(world->water))+L"%.");
         notice=L"Среда изменена. Следующие поколения отреагируют на новые условия.";
     }else if(action==UniverseAction::SowCell){
         if(!canIntroduce(*world,true))return;

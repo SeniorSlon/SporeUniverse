@@ -17,12 +17,37 @@ namespace {
 std::map<ResourceKey,Site> sites;
 std::optional<uint32_t> currentPlanet;
 ULONGLONG nextPlacement=0;
+size_t placementCursor=0;
+constexpr int herdSize=4;
+
+void populate(Simulator::cHerd& herd,Site& site,Simulator::cSpeciesProfile* profile,
+              const Terrain::cTerrainMapSet& map,void (*trace)(const char*)){
+    // Space can register a herd before its nest exists, and may supply its own members.
+    site.pendingPopulation=false;
+    if(herd.mHerd.empty()){
+        const auto direction=site.point.Normalized();
+        const auto east=direction.Cross(std::abs(direction.z)<.9f?
+            Math::Vector3{0.f,0.f,1.f}:Math::Vector3{0.f,1.f,0.f}).Normalized();
+        const auto north=direction.Cross(east);
+        for(int member=0;member<herdSize;++member){
+            const auto tangent=member%2==0?east:north;
+            const auto radial=(site.point+tangent*(member<2?4.f:-4.f)).Normalized();
+            const auto ground=map.GetHeight(radial);
+            if(!std::isfinite(ground) || ground<=map.GetWaterHeight())continue;
+            auto* animal=Simulator::cCreatureAnimal::Create(radial*ground,profile,1,&herd);
+            if(animal && std::none_of(herd.mHerd.begin(),herd.mHerd.end(),
+               [animal](const auto& other){return other.get()==animal;}))herd.mHerd.emplace_back(animal);
+        }
+    }
+    trace(herd.mHerd.empty()?"atlas-native-wildlife-nest-empty":"atlas-native-wildlife-nest-with-animals");
+}
 }
 
 void reset(){
     sites.clear();
     currentPlanet.reset();
     nextPlacement=0;
+    placementCursor=0;
 }
 const Site* find(const ResourceKey& key){
     const auto entry=sites.find(key);
@@ -52,18 +77,41 @@ void place(uint32_t planet,const std::vector<ResourceKey>& fauna,const Terrain::
     if(currentPlanet!=planet){
         sites.clear();
         currentPlanet=planet;
+        placementCursor=0;
     }
     const auto now=GetTickCount64();
-    if(now<nextPlacement)return;
+    if(fauna.empty() || now<nextPlacement)return;
     nextPlacement=now+400;
     auto* nouns=Simulator::cGameNounManager::Get();
     auto* species=Editors::cSpeciesManager::Get();
     if(!nouns || !species || !std::isfinite(map.GetWaterHeight()))return;
     const auto& herds=Simulator::GetData<Simulator::cHerd>().data;
     const auto& cities=Simulator::GetData<Simulator::cCity>().data;
-    for(const auto& key:fauna){
+    const size_t start=placementCursor%fauna.size();
+    for(size_t offset=0;offset<fauna.size();++offset){
+        const size_t index=(start+offset)%fauna.size();
+        const auto& key=fauna[index];
+        if(!key.instanceID)continue;
         const ResourceKey animalKey{key.instanceID,TypeIDs::crt,key.groupID};
-        if(!key.instanceID || sites.count(animalKey))continue;
+        if(const auto entry=sites.find(animalKey);entry!=sites.end()){
+            auto& site=entry->second;
+            if(!site.pendingPopulation)continue;
+            const auto herd=std::find_if(herds.begin(),herds.end(),[&](const auto& candidate){
+                return candidate && candidate->mID==site.id;
+            });
+            if(herd==herds.end())continue;
+            if((*herd)->mbExtinction){
+                site.pendingPopulation=false;
+                continue;
+            }
+            if(!(*herd)->mpNest)continue;
+            if(auto* profile=species->GetSpeciesProfile(animalKey);profile && profile->mCreatureKey.instanceID){
+                populate(**herd,site,profile,map,trace);
+                placementCursor=index+1;
+                return;
+            }
+            continue;
+        }
         const auto same=[&](const ResourceKey& other){return key.instanceID==other.instanceID && key.groupID==other.groupID;};
         if(std::any_of(herds.begin(),herds.end(),[&](const auto& herd){
             if(!herd || !herd->mpNest || herd->mbExtinction || !same(herd->mOwnerSpeciesKey))return false;
@@ -95,27 +143,14 @@ void place(uint32_t planet,const std::vector<ResourceKey>& fauna,const Terrain::
             if(std::any_of(sites.begin(),sites.end(),[&](const auto& site){return tooClose(site.second.point);}) ||
                std::any_of(herds.begin(),herds.end(),[&](const auto& herd){return herd && tooClose(herd->mInitialPosition);}) ||
                std::any_of(cities.begin(),cities.end(),[&](const auto& city){return city && tooClose(city->GetPosition());}))continue;
-            constexpr int herdSize=4;
             const auto personality=*role==food::Animal::Predator?Simulator::CreaturePersonality::Stalker:
                 Simulator::CreaturePersonality::Migrator;
+            placementCursor=index+1;
             if(auto* herd=nouns->CreateHerd(point,profile,herdSize,false,int(personality),true)){
                 herd->mbTransientHerd=true;
-                sites.emplace(animalKey,Site{herd->mID,point});
-                // Space creates the nest, but does not populate it as Creature Stage does.
-                if(herd->mpNest && herd->mHerd.empty()){
-                    const auto east=direction.Cross(std::abs(direction.z)<.9f?Math::Vector3{0.f,0.f,1.f}:Math::Vector3{0.f,1.f,0.f}).Normalized();
-                    const auto north=direction.Cross(east);
-                    for(int member=0;member<herdSize;++member){
-                        const auto tangent=member%2==0?east:north;
-                        const auto radial=(point+tangent*(member<2?4.f:-4.f)).Normalized();
-                        const auto ground=map.GetHeight(radial);
-                        if(!std::isfinite(ground) || ground<=map.GetWaterHeight())continue;
-                        auto* animal=Simulator::cCreatureAnimal::Create(radial*ground,profile,1,herd);
-                        if(animal && std::none_of(herd->mHerd.begin(),herd->mHerd.end(),
-                           [animal](const auto& other){return other.get()==animal;}))herd->mHerd.emplace_back(animal);
-                    }
-                }
-                trace(herd->mpNest && !herd->mHerd.empty()?"atlas-native-wildlife-nest-with-animals":"atlas-native-wildlife-nest-pending");
+                auto& site=sites.emplace(animalKey,Site{herd->mID,point,true}).first->second;
+                if(herd->mpNest)populate(*herd,site,profile,map,trace);
+                else trace("atlas-native-wildlife-nest-pending");
             }
             return;
         }

@@ -733,13 +733,13 @@ bool focus(std::optional<unsigned> species){
     cameraTarget=actor->second.ground+up*1.6f;
     return true;
 }
-bool canFocus(const ResourceKey& key){
-    if(key.typeID==TypeIDs::flr)return visiblePlant(key).has_value();
-    return std::any_of(actors.begin(),actors.end(),[&](const auto& entry){
-        const auto& actor=entry.second;
-        return actor.visible && (!key.instanceID || (actor.key.instanceID==key.instanceID && actor.key.groupID==key.groupID));
-    });
+bool canFocusAnimal(std::optional<unsigned> species){
+    const auto* animal=pick(species);
+    if(!animal)return false;
+    const auto actor=actors.find(animal->id);
+    return actor!=actors.end() && actor->second.visible;
 }
+bool canFocusPlant(const ResourceKey& key){return visiblePlant(key).has_value();}
 bool focusPlant(const ResourceKey& key){
     const auto plant=visiblePlant(key);
     if(!plant || !activateObserver())return false;

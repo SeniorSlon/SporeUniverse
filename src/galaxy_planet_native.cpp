@@ -1,4 +1,5 @@
 #include "galaxy_planet_native.h"
+#include "galaxy_ecology.h"
 #include "galaxy_planet_design.h"
 #include "galaxy_planet_preview.h"
 
@@ -158,7 +159,12 @@ PropertyListPtr newNativePropertyList(){
         reinterpret_cast<const void*>(relocate(terrainCtorLabel))));
 }
 
-bool registerTerrain(const ResourceKey& output,const Design& design){
+void setTerrainClimate(App::PropertyList& terrain,galaxy_ecology::Climate climate,float water){
+    App::Property value;
+    terrain.SetProperty(planetClimateField,&value.SetValueVector3({water,climate.temperature,climate.atmosphere}));
+}
+
+bool registerTerrain(const ResourceKey& output,const Design& design,galaxy_ecology::Climate climate,float water){
     auto* props=App::IPropManager::Get();
     auto* terrain=::Terrain::ITerrainResourceManager::Get();
     if(!props || !terrain || !ensureTerrainMessageGuard())return false;
@@ -200,7 +206,7 @@ bool registerTerrain(const ResourceKey& output,const Design& design){
     custom->SetProperty(sourceScriptField,&value.SetValueKey(origin));
     if(!custom->HasProperty(terrainSeedField))
         custom->SetProperty(terrainSeedField,&value.SetValueUInt32(source[0]));
-    custom->SetProperty(planetClimateField,&value.SetValueVector3({design.water,design.temperature,design.atmosphere}));
+    setTerrainClimate(*custom,climate,water);
     if(!keys.empty()){
         custom->SetProperty(stampKeysField,&value.SetArrayKey(keys.data(),keys.size(),copy));
         custom->SetProperty(stampTransformsField,&value.SetArrayTransform(transforms.data(),transforms.size(),copy));
@@ -273,8 +279,18 @@ std::optional<uint32_t> nextId(cStarRecord& star){
     return PlanetID(star.mKey,unsigned(star.mPlanets.size())).internalValue;
 }
 
-bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Design& design,OrbitState state){
-    if(!valid(design) || design.name.empty() || !isStellarSystem(star) ||
+static void setRecordClimate(cPlanetRecord& record,galaxy_ecology::Climate climate,float water){
+    const int score=std::clamp(terrascore(climate.atmosphere,climate.temperature),0,3);
+    record.mType=Simulator::PlanetType(int(Simulator::PlanetType::T0)+score);
+    record.mTemperatureScore=climate.temperature;
+    record.mAtmosphereScore=climate.atmosphere;
+    record.mWaterScore=water;
+}
+
+bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Design& design,
+    galaxy_ecology::Climate climate,float water,OrbitState state){
+    if(!normalized(climate.temperature) || !normalized(climate.atmosphere) || !normalized(water) ||
+       !valid(design) || design.name.empty() || !isStellarSystem(star) ||
        !system.mpOwnerStar || system.mpOwnerStar->mpStarRecord.get()!=&star ||
        PlanetID(planetId).GetStarID()!=star.mKey)return false;
 
@@ -288,15 +304,21 @@ bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Desig
         return planet && planet->mpPlanetRecord && planet->mpPlanetRecord->mKey.internalValue==planetId;
     });
     if(found!=live.end()){
-        if(!owns(*(*found)->mpPlanetRecord,planetId))return false;
+        auto& record=*(*found)->mpPlanetRecord;
+        if(!owns(record,planetId))return false;
         if(state==OrbitState::Destroyed){
-            (*found)->mpPlanetRecord->mFlags|=Simulator::kPlanetFlagIsDestroyed;
+            record.mFlags|=Simulator::kPlanetFlagIsDestroyed;
             (*found)->SetRepresentationMode(PlanetRepresentationMode::Nothing);
             customSystems.insert_or_assign(star.mKey.internalValue,cStarRecordPtr(&star));
             return true;
         }
         auto* props=App::IPropManager::Get();
-        if(!props || (!props->HasPropertyList(planetId,customTerrainGroup) && !registerTerrain(terrainKey(planetId),design)))return false;
+        if(!props)return false;
+        PropertyListPtr script;
+        if(props->GetPropertyList(planetId,customTerrainGroup,script) && script){
+            setTerrainClimate(*script,climate,water);
+        }else if(!registerTerrain(terrainKey(planetId),design,climate,water))return false;
+        setRecordClimate(record,climate,water);
         customSystems.insert_or_assign(star.mKey.internalValue,cStarRecordPtr(&star));
         return true;
     }
@@ -307,7 +329,7 @@ bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Desig
         record=star.mPlanets[index];
         if(!record || !owns(*record,planetId))return false;
     }
-    if(state==OrbitState::Active && !registerTerrain(terrainKey(planetId),design))return false;
+    if(state==OrbitState::Active && !registerTerrain(terrainKey(planetId),design,climate,water))return false;
     if(append){
         cPlanetRecord::Create(PlanetID(planetId),record);
         if(!record){
@@ -316,15 +338,11 @@ bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Desig
         }
         const auto name=std::u16string(design.name.begin(),design.name.end());
         record->mName.assign(name.c_str());
-        const int score=std::clamp(terrascore(design.atmosphere,design.temperature),0,3);
-        record->mType=Simulator::PlanetType(int(Simulator::PlanetType::T0)+score);
         record->mFlags=0;
         record->mbHomeWorld=false;
         record->mTechLevel=Simulator::TechLevel::None;
-        record->mTemperatureScore=design.temperature;
-        record->mAtmosphereScore=design.atmosphere;
-        record->mWaterScore=design.water;
         record->mGeneratedTerrainKey=terrainKey(planetId);
+        setRecordClimate(*record,climate,water);
         setOrbit(*record,star,design.orbit);
     }
 
@@ -335,8 +353,17 @@ bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Desig
 
     cPlanetPtr planet;
     if(state==OrbitState::Active){
+        const auto oldType=record->mType;
+        const auto oldTemperature=record->mTemperatureScore;
+        const auto oldAtmosphere=record->mAtmosphereScore;
+        const auto oldWater=record->mWaterScore;
+        if(!append)setRecordClimate(*record,climate,water);
         manager->RecordToPlanet(record.get(),planet);
         if(!planet || planet->mpPlanetRecord!=record){
+            record->mType=oldType;
+            record->mTemperatureScore=oldTemperature;
+            record->mAtmosphereScore=oldAtmosphere;
+            record->mWaterScore=oldWater;
             removeRegisteredTerrain(terrainKey(planetId));
             return false;
         }
@@ -417,7 +444,7 @@ bool sampleBaseTerrain(const Design& design,galaxy_planet_preview::HeightMap& re
     const ResourceKey preview{id("UniversePlanetPreview")+unsigned(design.terrain),TypeIDs::prop,customTerrainGroup+1};
     Design base=design;
     base.brushes.clear();
-    if(!registerTerrain(preview,base))return false;
+    if(!registerTerrain(preview,base,{base.temperature,base.atmosphere},base.water))return false;
     eastl::intrusive_ptr<::Terrain::ITerrain> generated;
     const bool loaded=terrain->LoadPlanet(preview,generated,false,true,2.f);
     const auto* map=loaded && generated && !generated->IsLoading()?generated->GetTerrainMapSet():nullptr;
@@ -453,8 +480,8 @@ bool sampleBaseTerrain(const Design& design,galaxy_planet_preview::HeightMap& re
     return available;
 }
 
-bool applyTerrain(cPlanetRecord& record,const Design& design){
-    if(!owns(record,record.mKey.internalValue) || !valid(design) || Simulator::GetActivePlanetRecord()!=&record)
+bool terrainReady(cPlanetRecord& record){
+    if(!owns(record,record.mKey.internalValue) || Simulator::GetActivePlanetRecord()!=&record)
         return false;
     const auto* model=Simulator::cPlanetModel::Get();
     if(!model)return false;

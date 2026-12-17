@@ -11,7 +11,14 @@ enum class Seed : unsigned { Ocean, Frost, Thermal };
 constexpr float generationSeconds=4.f;
 constexpr unsigned emergencePopulation=30;
 constexpr unsigned emergenceProgress=23;
-constexpr float emergenceWater=.25f;
+constexpr unsigned minimumWaterPercent=18;
+constexpr unsigned emergenceWaterPercent=25;
+// Ignore float drift at whole percentages while showing the amount actually reached.
+constexpr unsigned waterPercent(float water){
+    if(!(water>0.f))return 0;
+    if(water>=1.f)return 100;
+    return unsigned(double(water)*100.0+0.00001);
+}
 constexpr float emergenceAtmosphere=.32f;
 inline constexpr std::array<unsigned,4> stagePopulation{emergencePopulation,55,62,70};
 inline constexpr std::array<unsigned,4> stageProgress{emergenceProgress,32,44,53};
@@ -24,14 +31,14 @@ enum class Requirement { Met, Water, Atmosphere, Flora };
 constexpr Requirement habitatRequirement(Stage stage,float water,float atmosphere,unsigned flora,float suitability){
     switch(stage){
     case Stage::Cell:
-        if(water<emergenceWater)return Requirement::Water;
+        if(waterPercent(water)<emergenceWaterPercent)return Requirement::Water;
         if(atmosphere<emergenceAtmosphere)return Requirement::Atmosphere;
         break;
     case Stage::Creature:
         if(!flora && suitability<.85f)return Requirement::Flora;
         break;
     case Stage::Tribe:
-        if(water<.18f)return Requirement::Water;
+        if(waterPercent(water)<minimumWaterPercent)return Requirement::Water;
         if(atmosphere<.36f)return Requirement::Atmosphere;
         break;
     case Stage::Civilization:
@@ -115,7 +122,7 @@ inline bool advance(Lineage& line,galaxy_ecology::Population& population,galaxy_
     const unsigned bonus=std::min(4u,line.exchanges);
     const auto change=galaxy_ecology::advance(population,populationClimate(line.stage,climate),flora+bonus);
     if(report)report->population=change;
-    if(line.stage==Stage::Cell && water<.18f){
+    if(line.stage==Stage::Cell && waterPercent(water)<minimumWaterPercent){
         const auto lost=std::min(6u,population.count);
         population.count-=lost;
         if(report)report->waterDeaths=lost;

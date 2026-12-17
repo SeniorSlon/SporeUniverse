@@ -38,6 +38,16 @@ struct WildlifeHabitat {
     wildlife::State population;
 };
 
+// Gas giants have cards but are outside the ecological simulation.
+struct GasGiant {
+    std::wstring name;
+    uint32_t galaxy;
+};
+struct PlanetDirectory {
+    std::map<uint32_t,GasGiant> gasGiants;
+    std::set<uint32_t> bookmarks;
+};
+
 struct World {
     std::wstring name;
     ecology::Climate climate{.5f,.5f};

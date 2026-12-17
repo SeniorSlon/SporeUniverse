@@ -23,6 +23,11 @@ using HabitatProfiles=std::array<HabitatProfile,maximumSpeciesIndex+1>;
 inline constexpr unsigned maximumAnimals=food::maximumHerbivores+food::maximumPredators;
 inline constexpr float cycleSeconds=4.f;
 inline constexpr float adulthoodSeconds=8.f;
+inline constexpr unsigned baseLifespanSeconds=240, lifespanPerOriginSlotSeconds=4;
+
+constexpr unsigned lifespanForOriginSlot(unsigned species){
+    return baseLifespanSeconds+species*lifespanPerOriginSlotSeconds;
+}
 
 struct Individual {
     uint32_t id=0;
@@ -31,7 +36,14 @@ struct Individual {
     float x=0.f,y=0.f,heading=0.f,hunger=0.f,health=1.f,age=0.f;
     float actionCooldown=0.f,breedingCooldown=0.f;
     Behavior behavior=Behavior::Roaming;
+    unsigned lifespanSeconds=baseLifespanSeconds;
 };
+
+// Call only when first assigning a new individual to its species.
+inline void assignInitialSpecies(Individual& animal,unsigned species){
+    animal.species=species;
+    animal.lifespanSeconds=lifespanForOriginSlot(species);
+}
 
 struct State {
     uint32_t nextId=1,random=1;
@@ -76,7 +88,10 @@ inline bool valid(const State& state){
            animal.health<=0.f || animal.age<0.f || !(animal.age<=600.f) ||
            animal.actionCooldown<0.f || !(animal.actionCooldown<=4.f) ||
            animal.breedingCooldown<0.f || !(animal.breedingCooldown<=32.f) ||
-           unsigned(animal.behavior)>unsigned(Behavior::SeekingMate))return false;
+           unsigned(animal.behavior)>unsigned(Behavior::SeekingMate) ||
+           animal.lifespanSeconds<baseLifespanSeconds ||
+           animal.lifespanSeconds>lifespanForOriginSlot(maximumSpeciesIndex) ||
+           (animal.lifespanSeconds-baseLifespanSeconds)%lifespanPerOriginSlotSeconds)return false;
         previous=animal.id;
         herbivores+=animal.animal==Animal::Herbivore;
     }
@@ -91,11 +106,12 @@ inline float draw(State& state){
     return float(random>>8)/16777216.f;
 }
 
-inline Individual founder(State& state,Animal kind){
+inline Individual founder(State& state,Animal kind,unsigned species=0){
     constexpr float pi=3.141592654f;
     Individual animal;
     animal.id=state.nextId++;
     animal.animal=kind;
+    assignInitialSpecies(animal,species);
     animal.x=(draw(state)-.5f)*1.5f;
     animal.y=(draw(state)-.5f)*1.5f;
     animal.heading=(draw(state)*2.f-1.f)*pi;
@@ -113,11 +129,7 @@ inline bool introduce(State& state,food::State& web,Animal kind,unsigned species
     auto& population=predator?web.predators:web.herbivores;
     if(amount>capacity-population || amount>std::numeric_limits<uint32_t>::max()-state.nextId)return false;
     state.animals.reserve(state.animals.size()+amount);
-    for(unsigned i=0;i<amount;++i){
-        auto animal=founder(state,kind);
-        animal.species=species;
-        state.animals.push_back(animal);
-    }
+    for(unsigned i=0;i<amount;++i)state.animals.push_back(founder(state,kind,species));
     population+=amount;
     return true;
 }
@@ -260,7 +272,7 @@ inline void tick(State& state,food::State& web,float quality,float seconds,Resul
             death(animal,web,result,cause);
             continue;
         }
-        if(animal.age>=240.f+float(animal.species)*4.f){
+        if(animal.age>=float(animal.lifespanSeconds)){
             death(animal,web,result,DeathCause::Age);
             continue;
         }
@@ -323,7 +335,7 @@ inline void tick(State& state,food::State& web,float quality,float seconds,Resul
                     Individual child;
                     child.id=state.nextId++;
                     child.animal=animal.animal;
-                    child.species=animal.species;
+                    assignInitialSpecies(child,animal.species);
                     child.x=(animal.x+mate->x)*.5f;
                     child.y=(animal.y+mate->y)*.5f;
                     child.heading=animal.heading;
@@ -390,12 +402,14 @@ inline bool write(std::ostream& out,const State& state){
     for(const auto& animal:state.animals)
         out<<' '<<animal.id<<' '<<unsigned(animal.animal)<<' '<<animal.species<<' '<<animal.x<<' '<<animal.y
            <<' '<<animal.heading<<' '<<animal.hunger<<' '<<animal.health<<' '<<animal.age<<' '<<animal.actionCooldown
-           <<' '<<animal.breedingCooldown<<' '<<unsigned(animal.behavior);
+           <<' '<<animal.breedingCooldown<<' '<<unsigned(animal.behavior)<<' '<<animal.lifespanSeconds;
     out.precision(precision);
     return bool(out);
 }
 
-inline bool read(std::istream& in,State& output){
+enum class LifespanEncoding { LegacySpeciesSlot, Explicit };
+
+inline bool read(std::istream& in,State& output,LifespanEncoding encoding=LifespanEncoding::Explicit){
     State loaded;
     int64_t next,seed;
     unsigned size;
@@ -409,7 +423,10 @@ inline bool read(std::istream& in,State& output){
         unsigned kind,behavior;
         if(!(in>>animal.id>>kind>>animal.species>>animal.x>>animal.y>>animal.heading>>animal.hunger
                >>animal.health>>animal.age>>animal.actionCooldown>>animal.breedingCooldown>>behavior) ||
-           kind>unsigned(Animal::Predator) || behavior>unsigned(Behavior::SeekingMate))return false;
+           kind>unsigned(Animal::Predator) || behavior>unsigned(Behavior::SeekingMate) ||
+           animal.species>maximumSpeciesIndex)return false;
+        if(encoding==LifespanEncoding::LegacySpeciesSlot)animal.lifespanSeconds=lifespanForOriginSlot(animal.species);
+        else if(!(in>>animal.lifespanSeconds))return false;
         animal.animal=Animal(kind);
         animal.behavior=Behavior(behavior);
     }

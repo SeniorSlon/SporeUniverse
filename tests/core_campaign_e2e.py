@@ -12,10 +12,12 @@ import msvcrt
 import re
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 import time
+import winreg
+from zipfile import ZipFile
 
-from PIL import Image, ImageChops, ImageStat
-from first_season_e2e import Driver
+from atlas_trace import AtlasTrace
 
 ROOT = Path(__file__).resolve().parents[1]
 ATLAS = Path(os.environ["LOCALAPPDATA"]) / "SporeLivingPlanet"
@@ -52,9 +54,13 @@ def profile_lock():
         yield
 
 
+def substitution_paths(path):
+    return (path.with_name(path.name + ".before-universe-e2e"),
+            path.with_name(path.name + ".after-universe-e2e"))
+
+
 def require_external_archive(archive, path):
-    for protected in (path, path.with_name(path.name + ".before-universe-e2e"),
-                      path.with_name(path.name + ".after-universe-e2e")):
+    for protected in (path, *substitution_paths(path)):
         if archive.resolve().is_relative_to(protected.resolve()):
             raise ValueError(f"Choose an output directory outside {protected}")
 
@@ -62,8 +68,7 @@ def require_external_archive(archive, path):
 @contextmanager
 def substitute(path, source, archive, *, launch_stopped):
     require_external_archive(archive, path)
-    backup = path.with_name(path.name + ".before-universe-e2e")
-    staged = path.with_name(path.name + ".after-universe-e2e")
+    backup, staged = substitution_paths(path)
     if backup.exists():
         raise RuntimeError(f"Interrupted run: restore {backup} before starting")
     if staged.exists():
@@ -94,6 +99,53 @@ def substitute(path, source, archive, *, launch_stopped):
                 shutil.move(staged, archive)
             except OSError as error:
                 raise RuntimeError(f"Could not archive test data; it remains at {staged}") from error
+
+
+DIALOGUE_PACKAGE = "LivingPlanetDialogue.package"
+
+
+def spore_data_directory(edition):
+    for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\Electronic Arts\{edition}",
+                                access=winreg.KEY_READ | view) as key:
+                value, _ = winreg.QueryValueEx(key, "DataDir")
+        except FileNotFoundError:
+            continue
+        if isinstance(value, str) and value and Path(value).is_dir():
+            return Path(value).resolve()
+    return None
+
+
+def dialogue_installation():
+    expansion = spore_data_directory("SPORE_EP1")
+    base = spore_data_directory("SPORE")
+    candidates = [folder / DIALOGUE_PACKAGE for folder in dict.fromkeys((expansion, base)) if folder]
+    for target in candidates:
+        for leftover in substitution_paths(target):
+            if leftover.exists():
+                raise RuntimeError(f"Recover the interrupted dialogue package substitution at {leftover} "
+                                   "before running the release check again")
+        if target.exists() and not target.is_file():
+            raise ValueError(f"Expected a dialogue package file at {target}")
+    installed = [path for path in candidates if path.is_file()]
+    if len(installed) > 1:
+        raise ValueError(f"Remove the duplicate {DIALOGUE_PACKAGE} before the release check: {installed}")
+    if installed:
+        return installed[0]
+    if expansion is None:
+        raise FileNotFoundError("Could not find the Galactic Adventures DataDir in the Spore registry")
+    return expansion / DIALOGUE_PACKAGE
+
+
+def installer_dialogue(installer):
+    with ZipFile(installer) as archive:
+        if archive.namelist().count(DIALOGUE_PACKAGE) != 1:
+            raise ValueError(f"Expected one {DIALOGUE_PACKAGE} entry in {installer}")
+        package = archive.read(DIALOGUE_PACKAGE)
+    if not package:
+        raise ValueError(f"Empty {DIALOGUE_PACKAGE} in {installer}")
+    return package
 
 
 class JobAccounting(ctypes.Structure):
@@ -239,6 +291,8 @@ class Run:
                 self.stop()
 
     def launch(self):
+        from first_season_e2e import Driver
+
         if self.job or running():
             raise RuntimeError("Close Spore before starting the isolated launch")
         creations = str(self.output / "creations")
@@ -462,8 +516,7 @@ class Run:
         self.until("Universe stage", lambda s: s[4] == "1" and s[5] == home)
         checkpoint("core.accept")
         time.sleep(1)
-        self.click(870, 471)
-        wait("atlas checkpoint", lambda: (ATLAS / f"galaxy-stage-{home}.sav").exists())
+        self.save_atlas(home)
         self.click(873, 32)
         time.sleep(.6)
         self.click(480, 268)
@@ -472,7 +525,22 @@ class Run:
         self.stop()
         self.verify_reload(home, before)
 
+    def save_atlas(self, home):
+        trace = AtlasTrace(ATLAS / "galaxy-atlas.tsv")
+        save = ATLAS / f"galaxy-stage-{home}.sav"
+        self.click(1093, 592, atlas_hud=True)
+
+        def saved():
+            events = trace.events()
+            if "atlas-save-failed" in events:
+                raise RuntimeError(f"Failed manual Atlas save for campaign {home} (atlas-save-failed)")
+            return "atlas-manual-save" in events and save.is_file()
+
+        wait(f"manual Atlas save for campaign {home} at {save}", saved)
+
     def verify_reload(self, home, before):
+        from PIL import Image, ImageChops, ImageStat
+
         self.start()
         self.until("reload Universe", lambda s: s[4] == "1" and s[5] == home)
         after = self.stars("reloaded.tsv")
@@ -500,8 +568,8 @@ class Run:
         good = save.read_bytes()
         header, world, remaining = good.split(b"\n", 2)
         version, count = header.split()
-        if version != b"GALAXY17" or int(count) < 1 or len(world) < 2:
-            raise ValueError("The archived Atlas must contain a GALAXY17 world record")
+        if version not in (b"GALAXY17", b"GALAXY18", b"GALAXY19") or int(count) < 1 or len(world) < 2:
+            raise ValueError("The archived Atlas must contain a GALAXY17, GALAXY18 or GALAXY19 world record")
         # A native survey can recreate a world with the same ID after a skipped load.
         name = re.match(rb'([0-9]+) "(?:[^"\\]|\\.)*" ', world)
         if name is None:
@@ -547,8 +615,7 @@ class Run:
         assert "atlas-load-failed" not in atlas_log.read_text()
         assert save.read_bytes() == good, "Restored Atlas changed on reopen"
         self.shot().save(self.output / "atlas-restored.png")
-        self.click(1093, 592, atlas_hud=True)
-        wait("save the restored Atlas", lambda: "atlas-manual-save" in atlas_log.read_text())
+        self.save_atlas(home)
         saved_header, *saved_lines = save.read_bytes().split(b"\n")
         saved_count = int(saved_header.split()[1])
         assert any(line.startswith(marked_world) for line in saved_lines[:saved_count]), (
@@ -569,6 +636,8 @@ def main():
     replay.add_argument("--corrupt-atlas", type=Path, metavar="RUN",
                         help="Check an archived Segeld Atlas with at least one world, using a fresh diagnostic DLL")
     probe_option(parser)
+    parser.add_argument("--installer", type=Path, metavar="SPOREMOD",
+                        help="Temporarily install the dialogue package from this release candidate")
     args = parser.parse_args()
     if args.built_probe and (args.replay_reload or args.after_decline):
         parser.error("Checkpoint runs use the DLL from the selected archive")
@@ -588,10 +657,11 @@ def main():
     (ROOT / "build").mkdir(exist_ok=True)
     with profile_lock():
         execute(fixture, args.replay_reload or args.after_decline or args.corrupt_atlas, args.built_probe,
-                after_decline=args.after_decline is not None, corrupt_atlas=args.corrupt_atlas is not None)
+                after_decline=args.after_decline is not None, corrupt_atlas=args.corrupt_atlas is not None,
+                installer=args.installer)
 
 
-def execute(fixture, replay=None, built_probe=False, *, after_decline=False, corrupt_atlas=False):
+def execute(fixture, replay=None, built_probe=False, *, after_decline=False, corrupt_atlas=False, installer=None):
     profile = fixture / "Spore"
     atlas = None
     dll = built_probe if isinstance(built_probe, Path) else ROOT / "build/LivingPlanet-core-e2e.dll"
@@ -627,8 +697,14 @@ def execute(fixture, replay=None, built_probe=False, *, after_decline=False, cor
             shutil.copyfile(replay / name, output / name)
     run = Run(output, fixture)
     with ExitStack() as stack:
-        for path, source in [(PROFILE, profile), (ATLAS, atlas),
-                             (KIT / "mLibs/LivingPlanet.dll", dll)]:
+        replacements = [(PROFILE, profile), (ATLAS, atlas), (KIT / "mLibs/LivingPlanet.dll", dll)]
+        if installer is not None:
+            destination = dialogue_installation()
+            temporary = Path(stack.enter_context(TemporaryDirectory(dir=output)))
+            source = temporary / DIALOGUE_PACKAGE
+            source.write_bytes(installer_dialogue(installer))
+            replacements.insert(0, (destination, source))
+        for path, source in replacements:
             stack.enter_context(substitute(path, source, output / path.name, launch_stopped=run.launch_stopped))
         (ATLAS / "e2e.flag").touch()
         try:

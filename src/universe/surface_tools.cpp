@@ -294,7 +294,7 @@ bool realizeSettlement(cPlanetRecord& record,World& world,Simulator::TechLevel d
     return true;
 }
 bool focusRenderedPlant(const ResourceKey& key){
-    if(!galaxy_wildlife_view::canFocus(key))return false;
+    if(!galaxy_wildlife_view::canFocusPlant(key))return false;
     stopWildlife();
     stopPlanetOverview();
     stopSurfaceFlight();
@@ -494,34 +494,55 @@ void navigate(bool approach,bool toolsLanding){
         }else notice=L"Не удалось открыть систему.";
     }
 }
-bool focusSurfaceSpecies(const ResourceKey& key){
-    const auto* world=selectedWorld();
-    if(key.typeID!=TypeIDs::flr){
-        if(world && world->wildlifeHabitat)return focusManagedWildlife(*world,key);
-        return startWildlife(false,{key.instanceID,TypeIDs::crt,key.groupID});
-    }
-    return focusRenderedPlant(key);
-}
-bool observeWildlifeSpecies(const ResourceKey& key){
-    const auto context=Simulator::GetCurrentContext();
-    if(context==SpaceContext::Planet && borrowedSurface && !liftDeadline){
-        if(focusSurfaceSpecies(key))return true;
-        notice=L"Модель этого вида пока недоступна на поверхности.";
+static bool validWildlifeObservation(const WildlifeObservation& target,const World* world){
+    if(selected!=target.planet){
+        notice=L"Выбранная планета изменилась. Открой её список видов снова.";
         return false;
     }
-    if(context!=SpaceContext::SolarSystem || !selected || surfaceToolPending()){
+    if(target.group && (!world || !livingWildlifeGroup(*world,target.key,*target.group))){
+        notice=L"Стадо больше недоступно. Проверь численность в списке видов.";
+        return false;
+    }
+    return true;
+}
+bool focusSurfaceSpecies(const WildlifeObservation& target){
+    const auto* record=Simulator::GetActivePlanetRecord();
+    if(!record || record->mKey.internalValue!=target.planet){
+        notice=L"Поиск отменён. Открой поверхность выбранной планеты.";
+        return false;
+    }
+    const auto* world=selectedWorld();
+    if(!validWildlifeObservation(target,world))return false;
+
+    bool focused=false;
+    const auto& key=target.key;
+    if(target.group){
+        focused=focusManagedWildlife(*world,target.group->slot);
+    }else if(key.typeID==TypeIDs::flr){
+        focused=focusRenderedPlant(key);
+    }else if(world && world->wildlifeHabitat){
+        // A native herd can be added to the managed population while the player lands.
+        if(const auto slot=findLivingWildlifeSpecies(*world,key))focused=focusManagedWildlife(*world,*slot);
+    }else focused=startWildlife(false,{key.instanceID,TypeIDs::crt,key.groupID});
+    if(!focused)notice=L"Модель этого вида пока недоступна на поверхности.";
+    return focused;
+}
+bool observeWildlifeSpecies(const WildlifeObservation& target){
+    const auto context=Simulator::GetCurrentContext();
+    if(context==SpaceContext::Planet && borrowedSurface && !liftDeadline)return focusSurfaceSpecies(target);
+    if(context!=SpaceContext::SolarSystem || surfaceToolPending()){
         notice=L"Поиск вида доступен с орбиты или на поверхности.";
         return false;
     }
-    const auto planet=*selected;
-    requestedWildlife=key;
+    if(!validWildlifeObservation(target,selectedWorld()))return false;
+    requestedWildlife=target;
     navigate(true,true);
-    if(landingTarget==planet)return true;
+    if(landingTarget==target.planet)return true;
     requestedWildlife.reset();
     if(notice.empty())notice=L"Посадка для поиска вида недоступна.";
     return false;
 }
-bool refreshNativeSettlement(){
+bool refreshNativeSettlement(SettlementLift mode){
     if(saveBlocked || !borrowedSurface || viewingColony || landingTarget || liftDeadline || surfaceToolPending() ||
        staffAfterLanding || requestedWildlife || surfaceFlight || wildlifeSubject || galaxy_wildlife_view::cameraActive() ||
        galaxy_surface::cameraActive() || terraforming || openingUniverse || overlay!=season_view::UniverseOverlay::None ||
@@ -534,7 +555,8 @@ bool refreshNativeSettlement(){
     const galaxy_stage::SettlementRefresh request{*selected,
         desired==Simulator::TechLevel::Empire?evolution::Stage::Space:
         desired==Simulator::TechLevel::Tribe?evolution::Stage::Tribe:evolution::Stage::Civilization};
-    if(!galaxy_stage::needsSettlementRefresh(request,record->mKey.internalValue,attemptedSettlementRefresh))return false;
+    const bool attempted=!galaxy_stage::needsSettlementRefresh(request,record->mKey.internalValue,attemptedSettlementRefresh);
+    if(attempted!=(mode==SettlementLift::Retry))return false;
     if(desired>=Simulator::TechLevel::City){
         const auto now=GetTickCount64();
         const bool alreadyReported=cityProfileRetry &&
@@ -545,7 +567,7 @@ bool refreshNativeSettlement(){
         if(!profile || !profile->mCreatureKey.instanceID){
             constexpr ULONGLONG cityProfileRetryMs=2000;
             cityProfileRetry=CityProfileRetry{request,now+cityProfileRetryMs};
-            if(alreadyReported)return false;
+            if(alreadyReported || mode==SettlementLift::Retry)return false;
             notice=L"Город появится, когда Spore сможет загрузить профиль жителей.";
             trace("atlas-settlement-refresh-no-profile");
             return true;
@@ -600,6 +622,7 @@ void updateSurfaceTools(SpaceContext context){
         trace("atlas-staff-save-rolled-back");
         return;
     }
+    discardExtinctBranchSelection(planet,worldsByPlanetId.at(planet));
     updateStaffSurfaceMaterial(*record,previousRecord.water);
     populationUnavailable.reset();
     notice=L"Посох Жизни применён · T3. Пищевая сеть восстановлена.";
@@ -694,7 +717,7 @@ bool updateLift(SpaceContext context){
         const auto target=busterAfterLift;
         busterAfterLift.reset();
         const auto settlement=std::exchange(settlementAfterLift,std::nullopt);
-        if(leaveAfterLift){startStageExit();return true;}
+        if(leaveAfterLift){startStageExit(StageExitSave::Saved);return true;}
         if(target)destroyOrbitalPlanet(*target);
         else if(settlement){
             findWorlds(context);
@@ -720,11 +743,13 @@ bool updateLift(SpaceContext context){
         if(now>=liftDeadline){
             liftDeadline=nextLift=0;
             notice=busterAfterLift?L"Уничтожение отменено. Выход на орбиту не завершился.":
+                settlementAfterLift?L"Выход на орбиту прервался. Нажми «На орбиту», чтобы повторить обновление поселения.":
                 L"Выход на орбиту не завершился.";
             busterAfterLift.reset();
             settlementAfterLift.reset();
             trace("atlas-stock-surface-zoom-timeout");
-            if(leaveAfterLift){startStageExit();return true;}
+            if(leaveAfterLift){startStageExit(StageExitSave::Saved);return true;}
+            if(context==SpaceContext::Planet)refresh(context);
         }else if(context==SpaceContext::Planet && now>=nextLift){
             nextLift=now+native_solar::surfaceZoomIntervalMs;
             if(native_solar::universeLift(openingUniverse || resumedSurface)){

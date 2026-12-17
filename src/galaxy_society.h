@@ -75,7 +75,7 @@ inline Result advance(State& state,Stage stage,unsigned population,unsigned flor
         state.materialDeliveries=std::min(deliveryLimit,state.materialDeliveries+1);
     }
 
-    const bool canHarvest=water>=.18f && atmosphere>=.36f;
+    const bool canHarvest=galaxy_evolution::waterPercent(water)>=galaxy_evolution::minimumWaterPercent && atmosphere>=.36f;
     if(canHarvest){
         farm.food=add(farm.food,4+std::min(5u,flora));
         works.food=add(works.food,1+std::min(3u,flora/2)+unsigned(industrial));

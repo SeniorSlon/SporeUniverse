@@ -92,7 +92,7 @@ int main(){
     for(unsigned generation=0;generation<2;++generation){
         galaxy_ocean::advance(oceanStock,selection::population(earlyCells,true),oceanWater,oceanClimate.temperature);
         selection::advance(earlyCells,oceanClimate,4,oceanWater,galaxy_ocean::selectionFood(oceanStock,oceanWater));
-        assert(!selection::develop(earlyCells,oceanClimate,4,oceanWater,0));
+        assert(selection::develop(earlyCells,oceanClimate,4,oceanWater,0).none());
     }
     const auto leadingCell=selection::leader(earlyCells,true);
     assert(leadingCell && earlyCells.branches[*leadingCell].count==24);
@@ -102,10 +102,10 @@ int main(){
     auto& thresholdCell=thresholdCells.branches.front();
     thresholdCell.count=emergencePopulation-1;
     thresholdCell.progress=emergenceProgress-1;
-    assert(!selection::develop(thresholdCells,oceanClimate,4,oceanWater,0));
+    assert(selection::develop(thresholdCells,oceanClimate,4,oceanWater,0).none());
     assert(thresholdCell.stage==Stage::Cell && thresholdCell.progress==emergenceProgress-3);
     thresholdCell.count=emergencePopulation;
-    assert(selection::develop(thresholdCells,oceanClimate,4,oceanWater,0));
+    assert(selection::develop(thresholdCells,oceanClimate,4,oceanWater,0).test(0));
     assert(thresholdCell.stage==Stage::Creature && thresholdCell.count==emergencePopulation);
 
     const auto reconcile=[](const selection::Ecosystem& before,const selection::Ecosystem& after,
@@ -184,18 +184,54 @@ int main(){
     ready.temperature=.5f;
     ready.progress=emergenceProgress-1;
     auto coastalArrival=inhabited;
-    assert(selection::develop(coastalArrival,{.5f,.82f},6,.65f,0));
+    assert(selection::develop(coastalArrival,{.5f,.82f},6,.65f,0).test(3));
     assert(coastalArrival.branches[3].count==12 && coastalArrival.branches[0].count==100 && selection::valid(coastalArrival));
     auto full=coastalArrival;
     assert(selection::introduceOcean(full,Seed::Frost));
     full.branches[4].count=50;
     full.branches[4].temperature=.5f;
     full.branches[4].progress=emergenceProgress-1;
-    assert(!selection::develop(full,{.5f,.82f},6,.65f,0));
+    assert(selection::develop(full,{.5f,.82f},6,.65f,0).none());
     assert(full.branches[4].stage==Stage::Cell && selection::valid(full));
     inhabited.branches[0].count=85;
-    assert(selection::develop(inhabited,{.5f,.82f},6,.65f,0));
+    assert(selection::develop(inhabited,{.5f,.82f},6,.65f,0).test(3));
     assert(ready.stage==Stage::Creature && ready.count==15 && selection::leader(inhabited)==0u);
+    auto simultaneous=selection::found(Seed::Ocean,42,0);
+    simultaneous.branches[0].stage=Stage::Space;
+    simultaneous.branches[0].count=40;
+    for(unsigned i=1;i<3;++i){
+        auto& branch=simultaneous.branches[i];
+        branch.count=40;
+        branch.temperature=.5f;
+        branch.progress=emergenceProgress-1;
+    }
+    auto blockedBranch=simultaneous.branches[1];
+    blockedBranch.count=30;
+    assert(selection::addBranch(simultaneous,blockedBranch));
+    const auto emerged=selection::develop(simultaneous,{.5f,.82f},6,.65f,0);
+    assert(emerged.count()==2 && emerged.test(1) && emerged.test(2));
+    assert(simultaneous.branches[3].stage==Stage::Cell && selection::leader(simultaneous)==0u);
+
+    auto pending=emerged;
+    assert(selection::takeEmergenceEditorBranch(simultaneous,pending)==1u);
+    // Leaving the first editor without a newly saved model must still advance to the second target.
+    assert(!simultaneous.branches[1].landModel.instance);
+    assert(selection::takeEmergenceEditorBranch(simultaneous,pending)==2u);
+    assert(!selection::takeEmergenceEditorBranch(simultaneous,pending) && pending.none());
+
+    auto unavailable=simultaneous;
+    unavailable.branches[1].count=0;
+    pending=emerged;
+    pending.set(3); // Land capacity prevented actual emergence.
+    pending.set(selection::maximumBranches-1); // No such branch.
+    assert(selection::takeEmergenceEditorBranch(unavailable,pending)==2u);
+    assert(!selection::takeEmergenceEditorBranch(unavailable,pending) && pending.none());
+
+    auto modeled=simultaneous;
+    modeled.branches[1].landModel={31,2,3};
+    pending=emerged;
+    assert(selection::takeEmergenceEditorBranch(modeled,pending)==2u);
+    assert(!selection::takeEmergenceEditorBranch(modeled,pending) && pending.none());
     for(unsigned i=0;i<20;++i){
         selection::advance(cold,{.22f,.78f},5,.65f);
         selection::advance(warm,{.78f,.78f},5,.65f);
@@ -464,6 +500,26 @@ int main(){
     assert(galaxy_stage::terraformStep(.95f, true)==1.f);
     assert(galaxy_stage::terraformStep(.05f, false)==0.f);
     assert(galaxy_stage::terraformStep(.30f, true)>.30f);
+    float drainedForLand=.65f;
+    for(int i=0;i<4;++i)drainedForLand=galaxy_stage::terraformStep(drainedForLand,false);
+    assert(waterPercent(drainedForLand)==25);
+    assert(waterPercent(.249f)==24);
+    assert(habitatRequirement(Stage::Cell,drainedForLand,.50f,2,.90f)==Requirement::Met);
+    assert(habitatRequirement(Stage::Cell,.249f,.50f,2,.90f)==Requirement::Water);
+    auto nearCoast=selection::found(Seed::Ocean,18,0);
+    nearCoast.branches[0].count=40;
+    nearCoast.branches[0].progress=emergenceProgress-1;
+    auto belowThreshold=nearCoast;
+    assert(selection::develop(belowThreshold,{.5f,.82f},6,.249f,0).none());
+    assert(belowThreshold.branches[0].stage==Stage::Cell);
+    assert(selection::develop(nearCoast,{.5f,.82f},6,drainedForLand,0).test(0));
+    assert(nearCoast.branches[0].stage==Stage::Creature);
+    float drainedForCells=.78f;
+    for(int i=0;i<6;++i)drainedForCells=galaxy_stage::terraformStep(drainedForCells,false);
+    assert(waterPercent(drainedForCells)==18);
+    assert(waterPercent(.179f)==17);
+    assert(galaxy_stage::canObserveCells(drainedForCells,12));
+    assert(!galaxy_stage::canObserveCells(.179f,12));
     assert(galaxy_stage::canObserveCells(.50f,12));
     assert(!galaxy_stage::canObserveCells(.17f,12));
     assert(!galaxy_stage::canObserveCells(.50f,0));

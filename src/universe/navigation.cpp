@@ -113,7 +113,7 @@ void collectStars(cStarRecord* current){
         starChart.push_back({delta.x/extent,(delta.y*.94f+delta.z*.34f)/extent,color});
     }
 }
-void startStageExit(){
+void startStageExit(StageExitSave atlasSave){
     updateSettlementVisibility(true);
     leaveAfterLift=false;
     stopSurfaceFlight();
@@ -131,11 +131,14 @@ void startStageExit(){
                 const auto entry=worldsByPlanetId.find(record->mKey.internalValue);
                 if(entry!=worldsByPlanetId.end() && entry->second.design)canCheckpoint=native_solar::universeMap();
             }
-        if(canCheckpoint)galaxy_planet_native::detachAll();
+        if(canCheckpoint){
+            galaxy_planet_native::detachAll();
+            attachedSystem.reset();
+        }
     }
     releasePresentation();
-    leaving=true;
-    native_solar::universeQuit(canCheckpoint && !saveBlocked);
+    stageExitSave=atlasSave;
+    native_solar::universeQuit(canCheckpoint && atlasSave==StageExitSave::Saved);
     trace("atlas-stage-exiting");
 }
 void updateDraftHeightMap(PlanetDraft& draft){
@@ -180,7 +183,8 @@ void commitPlanetDraft(){
     created.design=design;
     auto [entry,inserted]=worldsByPlanetId.emplace(*target,std::move(created));
     if(!inserted)return;
-    if(!galaxy_planet_native::attach(*system,*star->mpSolarSystem,*target,design)){
+    if(!galaxy_planet_native::attach(*system,*star->mpSolarSystem,*target,design,
+        entry->second.climate,entry->second.water)){
         worldsByPlanetId.erase(entry);
         draft.message=L"Spore не смогла сформировать эту планету.";
         return;
@@ -301,7 +305,7 @@ void restoreCreatedPlanets(SpaceContext context){
                 restored.temperature=world.climate.temperature;
                 restored.atmosphere=world.climate.atmosphere;
                 restored.water=world.water;
-                if(galaxy_planet_native::attach(*system,*star->mpSolarSystem,id,restored))
+                if(galaxy_planet_native::attach(*system,*star->mpSolarSystem,id,restored,world.climate,world.water))
                     trace("atlas-staff-orbit-restored");
             }
             if(index<records.size() && records[index] && records[index]->mKey.internalValue==id &&
@@ -311,7 +315,8 @@ void restoreCreatedPlanets(SpaceContext context){
         if(!world.design)continue;
         using galaxy_planet_native::OrbitState;
         const auto state=world.destroyed?OrbitState::Destroyed:OrbitState::Active;
-        if(!galaxy_planet_native::attach(*system,*star->mpSolarSystem,id,*world.design,state)){
+        if(!galaxy_planet_native::attach(*system,*star->mpSolarSystem,id,*world.design,
+            world.climate,world.water,state)){
             notice=L"Не удалось восстановить созданную планету «"+world.name+L"».";
             trace("atlas-created-planet-restore-failed");
             continue;

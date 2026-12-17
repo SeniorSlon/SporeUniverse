@@ -10,7 +10,7 @@ namespace Simulator { class cHerd; class cSpeciesProfile; }
 namespace Terrain { class cTerrainMapSet; }
 
 namespace galaxy_native_herds {
-struct Site { uint32_t id; Math::Vector3 point; };
+struct Site { uint32_t id; Math::Vector3 point; bool pendingPopulation=false; };
 std::optional<galaxy_food_web::Animal> diet(const Simulator::cSpeciesProfile*);
 void place(uint32_t planet,const std::vector<ResourceKey>& fauna,const Terrain::cTerrainMapSet& map,
            void (*trace)(const char*));

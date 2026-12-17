@@ -32,7 +32,7 @@
 | Совместимость сохранений | Версии `CampaignSchema` перечислены в [galaxy_stage.h](../src/galaxy_stage.h). В [universe/persistence.cpp](../src/universe/persistence.cpp) функция `load` открывает файл, а [`readCampaign`](../src/universe/campaign_format.cpp) читает временные таблицы и проверяет связи до замены состояния. При добавлении поля сопоставьте начальное значение в `World`, чтение старой версии и порядок записи в `writeCampaign`. |
 | Инвентарь | [inventory.cpp](../src/universe/inventory.cpp) строит список. Для каждой строки [`inventoryActions`](../src/universe/inventory_actions.cpp) возвращает команду и подпись обеих кнопок. Обработчик сверяет планету, страницу и право записи перед исполнением. |
 | Интеграция с игрой | [sdk_bindings.cpp](../src/universe/sdk_bindings.cpp) определяет привязки SDK. [camera.cpp](../src/universe/camera.cpp) управляет наблюдателями, [surface_tools.cpp](../src/universe/surface_tools.cpp) ведёт спуск и действия на поверхности, [wildlife.cpp](../src/universe/wildlife.cpp) отвечает за размещение животных. |
-| Карта кампании | [world.cpp](../src/universe/world.cpp) ведёт каталог миров, [navigation.cpp](../src/universe/navigation.cpp) открывает системы и восстанавливает созданные планеты. |
+| Карта кампании | [world.cpp](../src/universe/world.cpp) ведёт каталог миров, [navigation.cpp](../src/universe/navigation.cpp) открывает системы и восстанавливает созданные планеты. [planet_lookup.cpp](../src/universe/planet_lookup.cpp) использует каталог и ID планет для поиска, закрепления и открытия карточек. |
 
 ### Экспедиция от выбора цели до HUD
 
