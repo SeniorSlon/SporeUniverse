@@ -271,7 +271,8 @@ class Run:
     def shot(self):
         return self.canvas.image().resize((960, 540))
 
-    def click(self, x, y, *, atlas_hud=False):
+    def hover(self, x, y, *, atlas_hud=False):
+        self.canvas.check_target()
         rect = ctypes.wintypes.RECT()
         ctypes.windll.user32.GetClientRect(self.canvas.hwnd, ctypes.byref(rect))
         if atlas_hud:
@@ -285,7 +286,10 @@ class Run:
         ctypes.windll.user32.ClientToScreen(self.canvas.hwnd, ctypes.byref(pt))
         ctypes.windll.user32.SetCursorPos(pt.x, pt.y)
         time.sleep(.12)
-        self.canvas.click_point(px, py)
+        return px, py
+
+    def click(self, x, y, *, atlas_hud=False):
+        self.canvas.click_point(*self.hover(x, y, atlas_hud=atlas_hud))
 
     def load(self):
         checked_shortcuts = False

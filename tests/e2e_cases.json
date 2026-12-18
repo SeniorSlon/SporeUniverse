@@ -11,6 +11,7 @@
     "flood": ["atlas_lineage", ["--surface-fixture", "{surface}", "--planet", "{planet}", "--expect-submerged"], ["flood.recovery", "landing.repeat"]]
   },
   "routes": {
+    "wheel_galaxy": ["wheel"],
     "native_menu": ["wheel", "core", "save.recovery"],
     "native_save_card": ["wheel"],
     "native_solar": ["core", "wheel", "lineage"],

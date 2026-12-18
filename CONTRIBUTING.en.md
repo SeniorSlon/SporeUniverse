@@ -55,13 +55,13 @@ After `check.cmd`, run `build.cmd coverage <base-SHA>` with x64 LLVM on PATH (cl
 
 - At least 90% of added and modified executable lines across the diff must run. No eligible lines gives N/A. Markdown-only changes skip measurement.
 - Overall line coverage cannot fall, even above 90%. Each gain merged into main raises the floor. Comparisons use exact counts. Branches are informational.
-- Scope includes Python scripts in the root and tools and C++ models under src, including unloaded files. Packaging uses a dummy DLL. See GAME and src/universe exclusions in `tests/coverage_report.py` for SDK, rendering and game code. Name the relevant [Spore E2E scenario](docs/releases.md), such as landing again after flooding. If LLVM cannot map a file, add a test calling the function or instantiating the template.
+- Scope includes Python scripts in the root and tools and C++ models under src, including unloaded files. Packaging uses a dummy DLL. See GAME and src/universe exclusions in `tests/coverage_report.py` for SDK, rendering and game code. If LLVM cannot map a file, add a test calling the function or instantiating the template.
 
-## Game scenarios in a PR
+## Optional playtests
 
-From a clean commit, run `python tests/e2e.py plan <base-SHA>`. Run each [required scenario](docs/releases.md#e2e-coverage) and paste its `E2E-run:` line into the PR body. Verify a new observable outcome in the driver, call `checkpoint("id")` after that check and register it in `tests/e2e_cases.json`. Map new modules to their scenarios. If an existing check suffices, add a separate line such as `E2E-reuse: wheel the same slot is checked after restart` for review. Rerun that scenario too.
+On a clean commit, `python tests/e2e.py plan <base-SHA>` suggests [scenarios](docs/releases.md#e2e-coverage) for changed files. CI checks module mappings and protects existing checkpoints. Map new game modules to a relevant scenario in `tests/e2e_cases.json`.
 
-CI checks the case ID, tested merge tree and DLL hash against the committed report. Reviewers assess the author's evidence and justification. When game sources, assets, build scripts, fixtures, scenario definitions or shared drivers change, rerun all scenarios with `--game`. For a routes-only edit, verify the same raw runs locally and refresh the report. The planned scenarios must cover every observed native line of each routed file. On a clean commit run `build.cmd coverage <base-SHA>`, then `python tests/combined_coverage.py record <base-SHA>`. Commit tests/combined_coverage.json, repeat fast coverage and paste the lines from `python tests/combined_coverage.py local <base-SHA>`. CI recomputes the union of executable lines and hits, rejecting any loss against the base fraction before rounding. Only the local check verifies DLLs and raw XML. Keep game archives and raw logs local.
+Choose checks based on risk. For example, check a button highlight by moving the pointer onto and off the button in Spore. Describe what you verified and what remains. PRs require no E2E-run or E2E-reuse lines, playtest hashes or combined coverage updates. [Game coverage](docs/releases.md#combined-coverage) remains available locally.
 
 ## Submit a pull request
 

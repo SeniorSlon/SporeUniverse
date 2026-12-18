@@ -5,9 +5,6 @@ CNV_TYPE = 0x055ADA24
 CNV_GROUP = 0x055ADA23
 LOCALE_TYPE = 0x02FAC0B6
 LOCALE_GROUP = 0x02FABF01
-PNG_TYPE = 0x2F7D0004
-STAGE_GROUP = 0x03943A3E  # LivingPlanetStage
-UNIVERSE_WHEEL_ART = 0x92A66262  # UniverseWheelPreviewArt
 CONTACT = 0x5AC701B1
 CLOSE_COMM = 0x01994745
 FLAG_COUNT = 154
@@ -93,9 +90,8 @@ def contact_resources():
     )
 
 
-def build_dialogue_package(destination, wheel_illustration):
-    write_package(destination, (*contact_resources(), flora_paint_manifest(), flora_editor_setup(),
-                               (PNG_TYPE, STAGE_GROUP, UNIVERSE_WHEEL_ART, wheel_illustration.read_bytes())))
+def build_dialogue_package(destination):
+    write_package(destination, (*contact_resources(), flora_paint_manifest(), flora_editor_setup()))
 
 
 def write_package(destination, records):

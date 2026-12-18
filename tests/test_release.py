@@ -42,9 +42,6 @@ class ReleaseChecks(unittest.TestCase):
     def test_packaging_entrypoint(self):
         for file in ["native_dialogue.py", "package.py"]:
             shutil.copyfile(ROOT / file, self.root / file)
-        illustration = Path("assets/universe-wheel-preview.png")
-        (self.root / "assets").mkdir()
-        shutil.copyfile(ROOT / illustration, self.root / illustration)
         subprocess.run([sys.executable, str(self.root / "package.py")], check=True,
                        capture_output=True)
         check(self.root, "v4.8.43", self.package)
@@ -57,8 +54,10 @@ class ReleaseChecks(unittest.TestCase):
         for i in range(count):
             kind, group, ident, start, _, length = struct.unpack_from("<6I", resources, offset + i * 28)
             entries[kind, group, ident] = resources[start:start + length]
-        self.assertEqual(entries[0x2F7D0004, 0x03943A3E, 0x92A66262],
-                         (ROOT / illustration).read_bytes())
+        import native_dialogue as dialogue
+        expected = (*dialogue.contact_resources(), dialogue.flora_paint_manifest(), dialogue.flora_editor_setup())
+        self.assertEqual(count, 4)
+        self.assertEqual(entries, {(kind, group, ident): data for kind, group, ident, data in expected})
 
     def test_wrong_mod_and_missing_unreleased_heading(self):
         self.manifest.write_text(self.template.replace("LivingPlanetStage", "Other"), encoding="utf8")
