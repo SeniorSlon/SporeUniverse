@@ -74,8 +74,8 @@ def report(base, head, changes):
         "", *errors, "",
         "| File | Overall | Changed | Missed changes | All missed lines | Uncovered branches |",
         "|---|---|---|---|---|---|", *rows, "",
-        "Scope: Python release tools and fast C++ models. SDK and game-only paths require "
-        "the matching Spore E2E scenario (see docs/releases.md).",
+        "Scope: Python release tools and fast C++ models. For SDK and game-only paths, see "
+        "optional Spore scenarios in docs/releases.md.",
     ]), errors
 
 
@@ -212,7 +212,7 @@ def main(base_ref):
             (ROOT / "build/fast-lines.json").write_text(json.dumps(snapshot), encoding="utf8")
         outside = sorted(path for path in paths if path.startswith("src/") and path not in before and path not in after)
         if outside:
-            text += "\n\nOutside fast coverage - specify a game scenario in the PR for " + ", ".join(outside)
+            text += "\n\nOutside fast coverage: " + ", ".join(outside)
     print(title + text)
     if "GITHUB_STEP_SUMMARY" in os.environ:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as summary:

@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import time
 
+from PIL import ImageChops, ImageStat
+
 from core_campaign_e2e import (
     ATLAS, KIT, PROFILE, ROOT, Run, profile_lock, require_external_archive, substitute, wait,
 )
@@ -50,7 +52,9 @@ class WheelRun(Run):
                 else:
                     self.click(658, 158)
             else:
-                ea = min(image.getpixel((480, 140))) > 210 and min(image.getpixel((600, 270))) > 190
+                # The EA logo may pause partway through its fade-in.
+                ea = (min(image.getpixel((480, 140))) > 55 and min(image.getpixel((600, 270))) > 55
+                      and max(image.getpixel((480, 80))) < 35 and max(image.getpixel((480, 430))) < 35)
                 red, green, blue = image.getpixel((345, 250))
                 spore = (red < 40 and green > 65 and blue > green + 35
                          and min(image.getpixel((480, 270))) > 200)
@@ -105,6 +109,29 @@ class WheelRun(Run):
                                (home is None or row[2] == home))
         return row[2]
 
+    def check_preview(self, name):
+        self.step = "check moving galaxy and stock Space rollover"
+        self.focus()
+        self.hover(520, 323)
+        time.sleep(.9)
+        space = self.shot()
+        space.save(self.output / f"{name}-space.png")
+        self.hover(477, 337)
+        time.sleep(.9)
+        first = self.shot()
+        first.save(self.output / f"{name}-galaxy.png")
+        time.sleep(1)
+        second = self.shot()
+        second.save(self.output / f"{name}-rotation.png")
+        disc = (455, 245, 505, 291)
+        for frame in (first, second):
+            core = frame.crop((477, 265, 483, 271)).convert("L")
+            assert ImageStat.Stat(core).mean[0] > 150, "Missing luminous galaxy core"
+            assert ImageStat.Stat(frame.crop(disc).convert("L")).mean[0] < 140, "White preview"
+        for other in (space, second):
+            delta = ImageChops.difference(first.crop(disc), other.crop(disc))
+            assert max(ImageStat.Stat(delta).mean) > 4, "Static or unrestored wheel preview"
+
     def run_wheel(self, free_star, existing_star):
         self.open_gallery()
         before = self.saves("*.spo")
@@ -112,6 +139,7 @@ class WheelRun(Run):
         assert "Segeld.spo" in before, "Segeld fixture slot is missing"
 
         self.wheel(free_star)
+        self.check_preview("initial")
         self.shot().save(self.output / "wheel-before-cancel.png")
         self.click(480, 312)
         self.until_step("cancel stage wheel", lambda: self.gallery() == ["gallery"])
@@ -120,6 +148,7 @@ class WheelRun(Run):
         checkpoint("wheel.cancel")
 
         self.wheel(free_star)
+        self.check_preview("reopened")
         self.shot().save(self.output / "wheel-reopened.png")
         self.click(477, 337)
         self.until_step("reach Steve's wheel-entry prologue", lambda: self.state()[3] == "1", 180)

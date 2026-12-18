@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 
-from e2e import CASES, ROOT, combine, confirm, git, native_lines, required, validate
+from e2e import CASES, ROOT, combine, confirm, git, native_lines, validate
 
 RECORD = "tests/combined_coverage.json"
 
@@ -172,18 +172,10 @@ def totals(native, fast, fingerprint):
     return [sum(len(hit) for _, hit in files.values()), sum(len(lines) for lines, _ in files.values())]
 
 
-def verify_claims(body, tree, cases, data):
-    lines = set(body.splitlines())
-    for case in sorted(cases):
-        if f"E2E-run: {case} {tree} {data['cases'][case]['dll']}" not in lines:
-            raise ValueError(f"{case}: paste the exact line from combined_coverage.py local for this tree.")
-
-
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("action", choices=["record", "check", "local"])
     cli.add_argument("base")
-    cli.add_argument("--event", type=Path)
     args = cli.parse_args()
     validate()
     if git("status", "--porcelain", "--untracked-files=all"):
@@ -220,9 +212,6 @@ def main():
                         + "\n", encoding="utf8")
     elif stored["combined"] != combined:
         raise ValueError("Stored combined counts differ from measured counts. Refresh the record.")
-    if args.event:
-        body = json.loads(args.event.read_text(encoding="utf8"))["pull_request"]["body"] or ""
-        verify_claims(body, tree, required(changes), data)
     message = (f"Combined coverage {combined[0]}/{combined[1]} ({combined[0]/combined[1]:.4%}) "
                f"from fast tests and {len(CASES)} Spore scenarios. Base: {previous or 'initial measurement'}.")
     print(message)

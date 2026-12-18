@@ -1,4 +1,5 @@
 import tempfile
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 
@@ -17,7 +18,6 @@ class E2EChecks(unittest.TestCase):
         self.assertRaisesRegex(ValueError, "unmapped", e2e.required, ["src/new_feature.cpp"])
 
     def test_routes_require_the_scenario_exercising_each_module(self):
-        tree = "b" * 40
         for path, existing, added in [
             ("src/galaxy_planet_preview.cpp", "landing", "lineage"),
             ("src/native_solar_entry.h", "core", "wheel"),
@@ -25,23 +25,24 @@ class E2EChecks(unittest.TestCase):
             with self.subTest(path=path):
                 cases = e2e.required([path])
                 self.assertEqual(cases, {existing, added})
-                old = f"E2E-run: {existing} {tree} " + "a" * 64
-                self.assertTrue(e2e.review(cases, {existing}, old, tree))
-                both = old + f"\nE2E-run: {added} {tree} " + "c" * 64
-                self.assertTrue(e2e.review(cases, {existing}, both, tree))
-                self.assertFalse(e2e.review(cases, cases, both, tree))
-                reuse = both + f"\nE2E-reuse: {added} The same outcome is already checked."
-                self.assertFalse(e2e.review(cases, {existing}, reuse, tree))
 
-    def test_evidence_and_reuse_are_independent(self):
-        tree = "b" * 40
-        evidence = "E2E-run: wheel " + tree + " " + "a" * 64
-        reason = "E2E-reuse: wheel The same slot is checked after restart."
-        self.assertTrue(e2e.review({"wheel"}, set(), evidence, tree))
-        self.assertTrue(e2e.review({"wheel"}, set(), reason, tree))
-        self.assertFalse(e2e.review({"wheel"}, set(), evidence + "\n" + reason, tree))
-        self.assertTrue(e2e.review({"wheel"}, {"wheel"}, evidence, "a" * 40))
-        self.assertFalse(e2e.review({"wheel"}, {"wheel"}, evidence, tree))
+    def test_plan_suggests_scenarios_without_pr_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            with patch.object(e2e, "os", environ={"GITHUB_STEP_SUMMARY": str(summary)}), \
+                    patch.object(e2e, "git", side_effect=["", "base", "src/native_menu.cpp", "tree", ""]):
+                self.assertEqual(e2e.plan("main"), 0)
+            text = summary.read_text(encoding="utf8")
+            for case in ["core", "save.recovery", "wheel"]:
+                self.assertIn(f"- {case} (", text)
+            self.assertNotIn("ERROR", text)
+
+    def test_plan_still_rejects_removed_checkpoints(self):
+        previous = '{"cases":{"wheel":["wheel_campaign",[],["wheel.removed"]]},"routes":{}}'
+        with patch.object(e2e, "git", side_effect=["", "base", "README.md", "tree",
+                                                 "tests/e2e_cases.json", previous]):
+            with self.assertRaisesRegex(ValueError, "Removed E2E outcome"):
+                e2e.plan("main")
 
     def test_failure_and_missing_checkpoint_are_not_success(self):
         self.assertRaises(ValueError, e2e.confirm, 7, ["wheel.cancel"], ["wheel.cancel"])

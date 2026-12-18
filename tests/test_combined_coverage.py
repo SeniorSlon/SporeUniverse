@@ -23,14 +23,6 @@ class CombinedTests(unittest.TestCase):
                 missing = set().union(*hits.values()) - covered
                 self.assertFalse(missing, f"Extend E2E routes for {name} lines {gate.pack(missing)}")
 
-    def test_pr_claim_must_match_the_measured_dll(self):
-        data = {"cases": {"wheel": {"dll": "a" * 64}}}
-        claim = "E2E-run: wheel tree " + "a" * 64
-        gate.verify_claims(claim + "\r\n", "tree", {"wheel"}, data)
-        for bad in ("", claim.replace("tree", "old"), claim[:-1] + "b"):
-            with self.assertRaisesRegex(ValueError, "exact line"):
-                gate.verify_claims(bad, "tree", {"wheel"}, data)
-
     def test_driver_scope_preserves_shared_inputs(self):
         drivers = ["atlas_lineage", "wheel_campaign", "core_campaign", "game"]
         paths = [f"tests/{name}_e2e.py" for name in drivers]

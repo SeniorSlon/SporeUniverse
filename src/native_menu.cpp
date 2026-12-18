@@ -1,4 +1,6 @@
 #include "native_menu.h"
+#include "wheel_galaxy.h"
+#include <chrono>
 #include "game_window.h"
 #include "native_galaxy.h"
 #include "native_save_card.h"
@@ -39,6 +41,7 @@ constexpr uint32_t expandedSaveStage=0x0594a640, expandedSaveName=0x02e712e4;
 constexpr const char16_t* universeLoadingCaption=u"Этап «Вселенная»";
 IWindowPtr wheelSpace,wheelButton,wheelLabel,wheelPreview,wheelPrompt;
 IWindowPtr wheelIllustration;
+std::array<IWindowPtr,2> wheelHalo;
 IDrawablePtr stockWheelIllustration;
 int stockIllustrationShade=0;
 bool stockIllustrationVisible=false;
@@ -59,6 +62,10 @@ void restoreWheelPreview(){
 void clearWheel(){
     restoreWheelPreview();
     universeIconHovered=false;
+    for(auto& layer:wheelHalo){
+        if(layer && layer->GetParent())layer->GetParent()->RemoveWindow(layer.get());
+        layer=nullptr;
+    }
     for(auto* slot:{&wheelPreview,&wheelLabel,&wheelButton}){
         if(*slot && (*slot)->GetParent())(*slot)->GetParent()->RemoveWindow(slot->get());
         *slot=nullptr;
@@ -166,6 +173,36 @@ IWindowPtr makeButton(IWindow& parent,IWindow& style,uint32_t control,const char
 }
 class LivingPlanetIcon final:public DefaultDrawable {
     bool* renderedHover;
+    ImagePtr wheelSkin;
+    void paintStage(Graphics2D& g,const Math::Rectangle& area,bool active,bool pressed){
+        // GGENewGameFlowUIv1-EP1-03: the two 58px button faces used by Space.
+        const float top=active?0.f:60.f;
+        g.SetColor(Math::Color::WHITE);
+        g.DrawImageScaled(area,wheelSkin.get(),{430.f/512.f,top/512.f,488.f/512.f,(top+58.f)/512.f});
+        const auto center=midpoint(area);
+        const float d=area.GetWidth()*(pressed?.92f:1.f);
+        const Math::Color ink(active?0xffffffff:0xff89def8);
+        // Taper two continuous strokes into the nucleus, legible even at 29px.
+        for(float side:{-1.f,1.f}){
+            Math::Point outer{},inner{};
+            for(int i=0;i<=28;++i){
+                const float t=i/28.f,angle=4.1f*t-.95f;
+                const float r=.062f+.239f*t,w=.056f*(1.f-t)+.006f;
+                auto point=[&](float radius){
+                    const float x=side*radius*std::cos(angle),y=side*.75f*radius*std::sin(angle);
+                    return Math::Point{center.x+d*(.94f*x+.34f*y),center.y+d*(.94f*y-.34f*x)};
+                };
+                const auto a=point(r+w),b=point(r-w);
+                if(i){
+                    g.FillTriangleGradient(outer,ink,a,ink,inner,ink);
+                    g.FillTriangleGradient(inner,ink,a,ink,b,ink);
+                }
+                outer=a;inner=b;
+            }
+        }
+        oval(g,center,d*.085f,d*.079f,0,ink,ink);
+        g.SetColor(Math::Color::WHITE);
+    }
 public:
     static void oval(Graphics2D& g,Math::Point center,float rx,float ry,float angle,
                      Math::Color top,Math::Color bottom){
@@ -192,7 +229,10 @@ public:
             g.FillRectangle(right-feather,upper,right+feather*.45f,upper+height);
         }
     }
-    explicit LivingPlanetIcon(bool* hover=nullptr):renderedHover(hover){mnRefCount=0;}
+    explicit LivingPlanetIcon(bool* hover=nullptr):renderedHover(hover){
+        mnRefCount=0;
+        if(hover)Image::GetImage({0x46577b23,Image::kTypePNG,0x31a44893},wheelSkin);
+    }
     void Paint(UIRenderer* renderer,const Math::Rectangle& area,const RenderParams& params) override {
         const float size=std::min(area.GetWidth(),area.GetHeight());
         if(size<2.f)return;
@@ -204,9 +244,14 @@ public:
         const bool pressed=(params.state&kStateClicked)!=0;
         const bool hover=(params.state&kStateHover)!=0;
         if(renderedHover)*renderedHover=hover;
-        draw(0,0,.486f,.486f,0,hover?0xffd9eef7:0xffa8c0ce,0xff45adce);
+        const bool lit=hover || (renderedHover && wheelLabel && (wheelLabel->GetState()&kStateHover));
+        if(wheelSkin){
+            paintStage(g,area,lit || pressed,pressed);
+            return;
+        }
+        draw(0,0,.486f,.486f,0,lit?0xffd9eef7:0xffa8c0ce,0xff45adce);
         draw(0,0,.452f,.452f,0,0xff31556e,0xff052c45);
-        draw(0,.007f,.424f,.424f,0,hover?0xff406780:0xff264458,0xff046896);
+        draw(0,.007f,.424f,.424f,0,lit?0xff7cdeff:0xff264458,lit?0xff009de2:0xff046896);
         draw(0,-.231f,.322f,.113f,0,0x7c98b5c5,0x00648096);
         draw(0,.211f,.343f,.143f,0,0x0005a7dc,0x6c008ebf);
         const float drop=pressed?.025f:0.f;
@@ -237,27 +282,30 @@ bool wheelHit(Math::Point p){
 }
 class WheelPreviewArt final:public DefaultDrawable {
     ImagePtr ribbon;
+    IDrawablePtr backdrop;
 public:
-    WheelPreviewArt(){
+    explicit WheelPreviewArt(IDrawable* stock):backdrop(stock){
         mnRefCount=0;
         Image::GetImage({id("gge-rollover-panel-top"),Image::kTypePNG,0x02e9a2ca},ribbon);
     }
-    void Paint(UIRenderer* renderer,const Math::Rectangle& area,const RenderParams&) override {
+    void Paint(UIRenderer* renderer,const Math::Rectangle& area,const RenderParams& params) override {
         auto& graphics=renderer->GetGraphics2D();
         const float scale=area.GetWidth()/428.f;
         const float split=area.y1+25.f*scale;
-        const Math::Rectangle title{area.x1,area.y1,area.x1+318.f*scale,split};
+        const Math::Rectangle title{area.x1+27.f*scale,area.y1,area.x1+315.f*scale,split};
         graphics.SetColor(Math::Color::WHITE);
         if(ribbon)graphics.DrawImageScaled(title,ribbon.get(),ribbon->GetTexCoords());
         else graphics.FillGradientHorizontal(title,Math::Color(0x00202c58),Math::Color(0xaa414b6c));
-        graphics.FillGradientHorizontal({area.x1,split,area.x1+360.f*scale,area.y2-4.f*scale},
-            Math::Color(0x00162040),Math::Color(0xe3233058));
+        const Math::Rectangle body{area.x1,split,area.x1+348.f*scale,split+135.f*scale};
+        if(backdrop)backdrop->Paint(renderer,body,params);
+        else graphics.FillGradientHorizontal(body,Math::Color(0x00000000),Math::Color(0xc8050b1b));
     }
 };
 class WheelGalaxyArt final:public DefaultDrawable {
-    ImagePtr galaxy;
+    using Clock=std::chrono::steady_clock;
+    const Clock::time_point start=Clock::now();
 public:
-    explicit WheelGalaxyArt(const ImagePtr& image):galaxy(image){
+    WheelGalaxyArt(){
         mnRefCount=0;
     }
     void Paint(UIRenderer* renderer,const Math::Rectangle& area,const RenderParams&) override {
@@ -265,20 +313,76 @@ public:
         const float radius=std::min(area.GetWidth(),area.GetHeight())*.419f;
         if(radius<2.f)return;
         auto& graphics=renderer->GetGraphics2D();
-        LivingPlanetIcon::oval(graphics,center,radius,radius,0.f,
-            Math::Color(0xffacbbd9),Math::Color(0xff426388));
-        const float inside=radius*.94f;
-        LivingPlanetIcon::oval(graphics,center,inside,inside,0.f,
-            Math::Color(0xff101c37),Math::Color(0xff080d25));
         graphics.SetColor(Math::Color::WHITE);
-        graphics.DrawImageScaled({center.x-inside,center.y-inside,center.x+inside,center.y+inside},
-            galaxy.get(),galaxy->GetTexCoords());
+        const float inside=radius*.91f;
+        // A shaded, bevelled lip with a feathered edge, like the other stage dioramas.
+        constexpr float bands[]={0.f,.72f,.89f,.915f,.945f,.98f,1.f,1.018f};
+        constexpr uint32_t light[]={0xff27365c,0xff101933,0xff070c21,0xff796f5d,
+            0xffe9d8a9,0xfffff2c9,0xff999180,0x00999180};
+        constexpr uint32_t shade[]={0xff27365c,0xff101933,0xff070c21,0xff413c43,
+            0xff71685f,0xffb0a18a,0xff544d51,0x00544d51};
+        struct Vertex {Math::Point point; Math::Color color;};
+        std::array<Vertex,std::size(bands)> previous{},current{};
+        for(int i=0;i<=96;++i){
+            const float a=i*6.2831853f/96.f,x=std::cos(a),y=std::sin(a);
+            const float f=.5f-.24f*x-.42f*y;
+            for(size_t j=0;j<std::size(bands);++j){
+                const Math::Point point{center.x+radius*bands[j]*x,center.y+radius*bands[j]*y};
+                const Math::Color hi(light[j]),lo(shade[j]);
+                auto mix=[&](int l,int h){return uint8_t(l+(h-l)*f);};
+                current[j]={point,Math::Color(mix(lo.r,hi.r),mix(lo.g,hi.g),mix(lo.b,hi.b),hi.a)};
+                if(!i || !j)continue;
+                const auto& a0=previous[j-1];const auto& a1=previous[j];
+                const auto& b0=current[j-1];const auto& b1=current[j];
+                graphics.FillTriangleGradient(a0.point,a0.color,a1.point,a1.color,b1.point,b1.color);
+                if(j>1)graphics.FillTriangleGradient(a0.point,a0.color,b1.point,b1.color,b0.point,b0.color);
+            }
+            previous=current;
+        }
+        static const auto stars=wheel_galaxy::makeGalaxy();
+        const wheel_galaxy::Camera camera(std::chrono::duration<float>(Clock::now()-start).count());
+        // Soft particles in the native rollover slot. Keep the entire disc inside its rim.
+        auto glow=[&](Math::Point p,float r,uint32_t argb){
+            const Math::Color bright(argb),edge(argb&0xffffffu);
+            const Math::Point corners[]={{p.x-r,p.y},{p.x,p.y-r},{p.x+r,p.y},{p.x,p.y+r}};
+            for(int i=0;i<4;++i)
+                graphics.FillTriangleGradient(p,bright,corners[i],edge,corners[(i+1)%4],edge);
+        };
+        // Faint, stationary stars give the moving arms a background reference.
+        for(size_t i=0;i<64;++i){
+            const auto& star=stars[i];
+            glow({center.x+inside*star.x,center.y+inside*star.y},
+                inside*(i%5?.018f:.034f),i%5?0x7097afff:0xb0eefaff);
+        }
+        unsigned index=0;
+        for(auto star:stars){
+            const auto p=camera.project(star);
+            const Math::Point pos{center.x+inside*p.x,center.y+inside*p.y};
+            const float size=inside*(1.f+.25f*p.z);
+            glow(pos,.074f*size,index%3?0x3986caff:0x43c399ff);
+            if(index++%7==0)glow(pos,.026f*size,0xcce2faff);
+        }
+        auto core=[&](float fraction,uint32_t color){
+            const float r=inside*fraction;
+            Math::Point last{center.x+r,center.y};
+            for(int i=1;i<=16;++i){
+                const float a=i*.39269908f;
+                Math::Point next{center.x+r*std::cos(a),center.y+r*std::sin(a)};
+                graphics.FillTriangleGradient(center,Math::Color(color),last,Math::Color(color&0xffffffu),
+                    next,Math::Color(color&0xffffffu));
+                last=next;
+            }
+        };
+        core(.39f,0xeaffbc70);
+        core(.21f,0xffffedbc);
+        core(.10f,0xffffffff);
     }
 };
 void updateWheelPreview(){
     // Use the same Spore hover state that lights the icon during painting.
     const bool hovered=universeIconHovered || (wheelButton->GetState()&kStateHover) ||
         (wheelLabel->GetState()&kStateHover);
+    for(auto& layer:wheelHalo)if(layer && layer->IsVisible()!=hovered)layer->SetVisible(hovered);
     if(!hovered){
         restoreWheelPreview();
         return;
@@ -287,6 +391,7 @@ void updateWheelPreview(){
     constexpr uint32_t spaceStageIllustration=0x05941bb0;
     constexpr uint32_t spaceStagePreview=0x05b218d8;
     auto* parent=wheelSpace->GetParent();
+    IDrawable* backdrop=nullptr;
     auto space=wheelSpace->GetArea();
     float scale=space.GetWidth()/58.f;
     Math::Point origin{space.x1-396.f*scale,space.y1-175.f*scale};
@@ -294,6 +399,7 @@ void updateWheelPreview(){
         auto* preview=ancestor->FindWindowByID(spaceStagePreview);
         if(!preview || !preview->GetParent())continue;
         parent=preview->GetParent();
+        backdrop=preview->GetDrawable();
         space=preview->GetArea();
         scale=space.GetWidth()/348.f;
         origin={space.x1,space.y1-25.f*scale};
@@ -304,26 +410,26 @@ void updateWheelPreview(){
         for(auto* ancestor=wheelSpace->GetParent();ancestor;ancestor=ancestor->GetParent()){
             auto* illustration=ancestor->FindWindowByID(spaceStageIllustration);
             if(!illustration)continue;
-            ImagePtr art;
-            Image::GetImage({id("UniverseWheelPreviewArt"),Image::kTypePNG,id("LivingPlanetStage")},art);
-            if(!art)break;
             // This window is painted over the stock globe during the Space rollover.
             wheelIllustration=illustration;
             stockWheelIllustration=illustration->GetDrawable();
             stockIllustrationShade=illustration->GetShadeColor();
             stockIllustrationVisible=illustration->IsVisible();
-            illustration->SetDrawable(new WheelGalaxyArt(art));
+            illustration->SetDrawable(new WheelGalaxyArt());
             IWindow::SetOpacity(illustration,1.f);
             break;
         }
     }
-    if(wheelIllustration)wheelIllustration->SetVisible(true);
+    if(wheelIllustration){
+        wheelIllustration->SetVisible(true);
+        wheelIllustration->Invalidate();
+    }
     if(!wheelPreview){
         // Match the native tooltip's anchor in the wheel's coordinate space.
         wheelPreview=IWindow::CreatePanel(parent);
         if(!wheelPreview)return;
         wheelPreview->SetIgnoreMouse(true);
-        wheelPreview->SetDrawable(new WheelPreviewArt());
+        wheelPreview->SetDrawable(new WheelPreviewArt(backdrop));
         parent->BringToFront(wheelPreview.get());
         constexpr const char16_t* lines[]={universeName(),u"Исследуй галактики,",
             u"заселяй новые миры и следи",u"за эволюцией жизни от клетки",
@@ -337,8 +443,8 @@ void updateWheelPreview(){
             label->SetTextFontID(row?0x6948d3f6:0x02eed114);
             for(int state=0;state<8;++state)
                 text->SetCaptionColor(StateIndices(state),Math::Color(row?0xfff4faff:0xffffcc52));
-            const float y=row?(36.f+20.f*(row-1)):0.f;
-            label->SetArea({24.f*scale,y*scale,263.f*scale,(y+26.f)*scale});
+            const float y=row?(40.f+18.f*(row-1)):0.f;
+            label->SetArea({37.f*scale,y*scale,272.f*scale,(y+23.f)*scale});
             label->SetIgnoreMouse(true);
             label->SetVisible(true);
         }
@@ -365,6 +471,21 @@ void updateWheel(IWindow* root){
         auto* civ=group->GetParent()->FindWindowByID(civStage);
         if(!visible(civ) || !object_cast<IButton>(civ))return;
         wheelSpace=space;
+        // Borrow the two halo drawables without changing the Space button or its animation.
+        constexpr uint32_t haloIds[]={0x05b2a458,0x05b2a459};
+        constexpr uint32_t haloTints[]={0x85ccf8ff,0xccc9f2ff};
+        for(size_t i=0;i<wheelHalo.size();++i){
+            auto* source=space->FindWindowByID(haloIds[i]);
+            if(!source || !source->GetDrawable())continue;
+            auto& layer=wheelHalo[i];
+            layer=IWindow::CreatePanel(group);
+            if(!layer)continue;
+            layer->SetIgnoreMouse(true);
+            layer->SetVisible(false);
+            layer->SetDrawable(source->GetDrawable());
+            layer->SetShadeColor(Math::Color(haloTints[i]));
+            group->BringToFront(layer.get());
+        }
         wheelButton=makeButton(*group,*civ,id("LivingPlanetWheel"),u"");
         wheelLabel=makeButton(*group,*civ,id("LivingPlanetWheelCaption"),universeName());
         if(!wheelButton || !wheelLabel){clearWheel();return;}
@@ -382,6 +503,12 @@ void updateWheel(IWindow* root){
         if(old.x1!=r.x1 || old.x2!=r.x2 || old.y1!=r.y1 || old.y2!=r.y2)w->SetArea(r);
         if(!w->IsVisible())w->SetVisible(true);
     };
+    const float pad=d*23.f/58.f;
+    for(auto& layer:wheelHalo)if(layer){
+        const auto old=layer->GetArea();
+        if(old.x1!=x-pad || old.y1!=y-pad || old.x2!=x+d+pad || old.y2!=y+d+pad)
+            layer->SetArea({x-pad,y-pad,x+d+pad,y+d+pad});
+    }
     place(wheelButton.get(),{x,y,x+d,y+d});
     place(wheelLabel.get(),{x-1.25f*d,y+d,x+2.25f*d,y+1.45f*d});
     updateWheelPreview();
