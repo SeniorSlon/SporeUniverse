@@ -1359,7 +1359,7 @@ static bool drawOverlay(IDirect3DDevice9* d,const Layout& layout,SolarShot shot=
         sprite(captainPortrait,{171,191,146,146});
         sprite(stevePortrait,{883,188,146,146});
     }
-    if(shot==SolarShot::CorePortrait)sprite(stevePortrait,{568,132,280,280});
+    if(shot==SolarShot::CorePortrait)sprite(stevePortrait,{568,92,280,280});
     sprite(stevePortrait,radioPortrait);
     d->SetTexture(0,texture);
     const float x=layout.x-.5f,y=layout.y-.5f,x2=x+canvasWidth*layout.scale,y2=y+canvasHeight*layout.scale;
@@ -1451,8 +1451,61 @@ bool drawFlightHud(IDirect3DDevice9* d,const Orbit& orbit,const Flight& flight,S
     }
     return drawOverlay(d,layout);
 }
+ScreenPoint solarSteveLocal(const Orbit& orbit,ScreenPoint pointer){
+    return Layout(orbit).local(pointer);
+}
+static void steveDialogue(Canvas& c,const wchar_t* hint,native_solar::SteveView view){
+    constexpr const wchar_t* answers[]={L"Что я смогу делать?",L"Что станет с моим телом?",
+                                       L"Я готов.",L"Я пока останусь здесь."};
+    const auto text=[&](Rect r,const wchar_t* value,bool centered,bool wrap,bool dim){
+        const auto old=SelectObject(c.dc,c.fonts[3]);
+        const UINT flags=DT_NOPREFIX|(centered?DT_CENTER:0)|(wrap?DT_WORDBREAK:DT_SINGLELINE|DT_VCENTER);
+        SetTextColor(c.dc,RGB(4,9,17));
+        for(int dy=-2;dy<=2;dy+=2)for(int dx=-2;dx<=2;dx+=2){
+            RECT edge{r.x+dx,r.y+dy,r.x+r.w+dx,r.y+r.h+dy};
+            DrawTextW(c.dc,value,-1,&edge,flags);
+        }
+        SetTextColor(c.dc,dim?RGB(166,187,196):RGB(255,255,255));
+        RECT face{r.x,r.y,r.x+r.w,r.y+r.h};
+        DrawTextW(c.dc,value,-1,&face,flags);
+        SelectObject(c.dc,old);
+    };
+    if(!view.choice)text({80,483,1040,105},hint,true,true,false);
+    for(int i=0;i<(view.choice?int(std::size(answers)):1);++i){
+        const auto r=native_solar::steveRect(view.choice,i);
+        const bool hot=view.hovered==i,down=hot && view.pressed==i;
+        const bool visited=view.choice && ((i==0 && view.worldsAsked) || (i==1 && view.bodyAsked));
+        const int y=r.y+(down?3:0),h=r.h-(down?3:0);
+        const auto rim=hot?RGB(144,255,255):RGB(78,151,178);
+        c.rounded({r.x,y,r.w,h},hot?RGB(17,214,215):RGB(29,85,108),rim,h);
+        // Follow the curved rim with a narrow reflection and a softer lower glow.
+        const float radius=(h-4)*.5f;
+        for(int row=2;row<h-2;++row){
+            const float dy=row+.5f-h*.5f;
+            const int inset=int(h*.5f-std::sqrt(radius*radius-dy*dy)+.5f);
+            const float t=dy/radius;
+            // t runs from -1 at the top to +1 at the bottom. Keep the highlight
+            // just inside the upper rim and flatten it when pressed.
+            constexpr float highlightCenter = -.81f;
+            constexpr float highlightFalloff = 55.f;
+            const float offset = t - highlightCenter;
+            const float shine = down ? 0.f : std::exp(-highlightFalloff * offset * offset);
+            const float glow=t*t*(down?.35f:1.f);
+            const auto color=hot?RGB(3+132*shine,126+70*glow+64*shine,142+62*glow+58*shine):
+                                 RGB(6+89*shine,38+36*glow+77*shine,59+39*glow+75*shine);
+            c.line(r.x+inset,y+row,r.x+r.w-inset,y+row,color);
+        }
+        if(view.choice){
+            const int cy=y+h/2;
+            c.rounded({r.x+13,cy-12,24,24},RGB(16,102,142),RGB(7,33,61),24);
+            c.rounded({r.x+17,cy-10,14,8},RGB(167,237,255),rim,8);
+        }
+        const int inset=view.choice?61:0;
+        text({r.x+inset,y,r.w-inset,h},view.choice?answers[i]:L"Продолжить",!view.choice,false,visited && !hot);
+    }
+}
 bool drawSolarHud(IDirect3DDevice9* d,const Orbit& orbit,const wchar_t* goal,const wchar_t* hint,const wchar_t* controls,
-                  bool radio,int progress,bool cover,SolarShot shot){
+                  bool radio,int progress,bool cover,SolarShot shot,native_solar::SteveView steve){
     if(!d || !configureTexture(d))return false;
     if(shot==SolarShot::Contact && !prologueArtAttempted){
         captainPortrait=loadCaptainPortrait(d);
@@ -1462,13 +1515,22 @@ bool drawSolarHud(IDirect3DDevice9* d,const Orbit& orbit,const wchar_t* goal,con
     static std::wstring lastGoal,lastHint,lastControls;
     static bool lastRadio=false,lastCover=false;
     static SolarShot lastShot=SolarShot::None;
+    static native_solar::SteveView lastSteve{};
+    const bool core=shot==SolarShot::Core || shot==SolarShot::CorePortrait;
+    const bool dialogueChanged=core && (steve.choice!=lastSteve.choice || steve.hovered!=lastSteve.hovered ||
+        steve.pressed!=lastSteve.pressed || steve.worldsAsked!=lastSteve.worldsAsked || steve.bodyAsked!=lastSteve.bodyAsked);
     static int lastProgress=-1;
     if(!lastUpload || !lastSolar || lastGoal!=goal || lastHint!=hint || lastControls!=controls ||
-       lastRadio!=radio || lastProgress!=progress || lastCover!=cover || lastShot!=shot){
+       lastRadio!=radio || lastProgress!=progress || lastCover!=cover || lastShot!=shot || dialogueChanged){
         canvas->clear();
         chrome.clear();
         radioPortrait={};
-        if(shot==SolarShot::Organs){
+        if(core){
+            steveDialogue(*canvas,hint,steve);
+        }else if(shot==SolarShot::Approach){
+            canvas->label({60,517,1080,70},hint,3,RGB(255,255,255),true,true);
+            canvas->label({300,613,600,30},controls,1,pale,false,true);
+        }else if(shot==SolarShot::Organs){
             canvas->label({295,53,610,39},goal,3,ink,false,true);
             canvas->label({305,98,590,51},hint,1,pale,true,true);
             constexpr const wchar_t* names[]={L"1  ·  Чувствительные глаза",L"2  ·  Атмосферная мембрана"};
@@ -1509,7 +1571,7 @@ bool drawSolarHud(IDirect3DDevice9* d,const Orbit& orbit,const wchar_t* goal,con
             if(*hint)canvas->label({695,354,290,36},hint,2,ink,false,true);
             canvas->label({455,498,290,30},L"Текущая система",0,pale,false,true);
         }else if(shot!=SolarShot::None){
-            const auto speaker=shot==SolarShot::Contact || shot==SolarShot::Core || shot==SolarShot::CorePortrait?
+            const auto speaker=shot==SolarShot::Contact?
                 L"СТИВ · ЦЕНТР ГАЛАКТИКИ":
                 shot==SolarShot::Fall?L"КАПИТАН · БОРТОВОЙ ЖУРНАЛ":shot==SolarShot::Travel?L"ПОСЛЕ ЭТАПА «КОСМОС»":L"ПРОБУЖДЕНИЕ";
             if(shot==SolarShot::Contact)transmission(*canvas,{220,420,760,156},speaker,goal,hint,personIcon);
@@ -1536,13 +1598,13 @@ bool drawSolarHud(IDirect3DDevice9* d,const Orbit& orbit,const wchar_t* goal,con
             canvas->label({38,50,438,28},goal,2,ink);
             canvas->label({38,80,438,44},hint,1,ink,true);
         }
-        if(progress>=0 && shot!=SolarShot::Organs){
+        if(!core && progress>=0 && shot!=SolarShot::Organs){
             constexpr Rect charge{38,129,438,9};
             native(*canvas,charge,grayStrip);
             const int filled=charge.w*std::clamp(progress,0,100)/100;
             if(filled>0)native(*canvas,{charge.x,charge.y,filled,charge.h},blueStrip);
         }
-        if(*controls){
+        if(!core && shot!=SolarShot::Approach && *controls){
             native(*canvas,{313,627,574,34},plaque);
             canvas->label({325,634,550,19},controls,0,pale,false,true);
         }
@@ -1555,6 +1617,7 @@ bool drawSolarHud(IDirect3DDevice9* d,const Orbit& orbit,const wchar_t* goal,con
         lastProgress=progress;
         lastCover=cover;
         lastShot=shot;
+        lastSteve=steve;
         lastEditor=false;
         lastFlight=false;
         lastSolar=true;

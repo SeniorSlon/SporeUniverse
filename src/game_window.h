@@ -12,6 +12,9 @@ struct PointerInput {
     int clientWidth=0,clientHeight=0;
     bool inside=false,dragging=false,clicked=false,released=false,leftDown=false;
 };
+#ifdef SPORE_ENTRY_PROBE
+bool takeMenuClick(Position& click);
+#endif
 Position pointer();
 PointerInput takePointerInput();
 Position clientSize();

@@ -37,6 +37,10 @@ You'll need **Spore: Galactic Adventures** for Windows and the [Spore ModAPI Lau
 
 ![Hovering over the blue spiral shows the Universe stage description](assets/readme/stage-wheel.png)
 
+When starting from the stage wheel, press **Esc** or decline to return directly to the wheel. Loading starts after you accept. During the approach, **Esc** returns to the galaxy once Spore finishes loading.
+
+In either opening, click **Продолжить** (Continue) or press Space to advance. Click a question, then choose **Продолжить** to return to the list. You can ask either question again. **Я готов** (I’m ready) accepts the invitation. **Я пока останусь здесь** (I’ll stay here for now) declines it.
+
 **Continue your Space campaign.** Fly into the galactic core and press **Enter** to advance through Steve's dialogue. At the choice screen, **1** and **2** ask questions, **Enter** accepts, **3** declines and **Esc** closes the dialogue. If you decline, you can keep flying and come back later.
 
 ## Raise your first species
