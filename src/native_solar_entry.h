@@ -1,8 +1,62 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <set>
+#include <cmath>
 
 namespace native_solar {
+// Diagnostic only. An angular match is never authority to create a save.
+struct StarPick {
+    std::optional<std::uint32_t> best;
+    float first=1.f,second=1.f;
+    void add(std::uint32_t id,float depth,float lateralSquared){
+        if(!(depth>0.f) || !std::isfinite(depth) || !(lateralSquared>=0.f))return;
+        const float score=lateralSquared/depth/depth;
+        if(score<first){second=first;first=score;best=id;}
+        else if(score<second)second=score;
+    }
+    std::optional<std::uint32_t> result() const{
+        // Within about three degrees and at least twice as close as the runner-up.
+        if(first>.0025f || second<=4.f*first)return {};
+        return best;
+    }
+};
+using StarterIDs=std::set<std::uint32_t>;
+inline std::optional<std::uint32_t> removedStarter(const StarterIDs& before,const StarterIDs& after){
+    if(before.size()!=after.size()+1)return {};
+    for(auto key:after)if(!before.count(key))return {};
+    for(auto key:before)if(!after.count(key))return key;
+    return {};
+}
+
+// A menu star can be stale after returning from another campaign.
+// Compare IDs across the mode change, never retain engine pointers.
+enum class StarMatch { Missing, Saved, NotStarter, Different, Same };
+struct DirectEntryProbe {
+    std::uint32_t id=0;
+    bool present=false,starter=false,saved=false;
+    void observe(std::uint32_t value,bool fresh,bool existing){
+        id=value;present=true;starter=fresh;saved=existing;
+    }
+    StarMatch compare(std::uint32_t active) const{
+        if(!present)return StarMatch::Missing;
+        if(saved)return StarMatch::Saved;
+        if(!starter)return StarMatch::NotStarter;
+        return id==active?StarMatch::Same:StarMatch::Different;
+    }
+};
+
+struct CoreComposition {
+    float shipX,shipRadius,steveX,steveRadius,shipAxisX;
+};
+constexpr CoreComposition coreComposition(float width,float height){
+    const float size=width<height?width:height;
+    // Scale radii by the short edge so wide screens leave room for dialogue.
+    // Long Tail points along local -Y. Aim its tail left, away from Steve.
+    return {width*.32f,size*.164f,width*.62f,size*.172f,-1.f};
+}
+
 inline constexpr wchar_t prologuePremise[]=
     L"После встречи со Стивом ты терраформировал этот мир Посохом Жизни. Теперь ты вернулся проверить, как прижилась жизнь.";
 
@@ -24,6 +78,10 @@ constexpr SteveAnswer answerSteve(StevePage& page,bool next,bool worlds,bool bod
 class Opening {
 public:
     OpeningBeat beat() const{return beat_;}
+    bool coversStockUI(bool overlayAvailable) const{
+        if(!overlayAvailable)return false;
+        return beat_==OpeningBeat::Core || beat_==OpeningBeat::Loading || beat_==OpeningBeat::Failed;
+    }
     void begin(){beat_=OpeningBeat::Core;}
     void clear(){beat_=OpeningBeat::Idle;}
     void fail(){beat_=OpeningBeat::Failed;}
@@ -47,11 +105,27 @@ private:
 };
 
 enum class LaunchView { Gallery, Wheel, Chooser, Loading, Surface, System, OtherStage };
+// Offer a manual retry instead of forcing a mode switch during loading.
+constexpr std::uint64_t returnRetryDelayMs = 45000;
+constexpr bool wheelReturnDelayed(std::uint64_t elapsed){return elapsed >= returnRetryDelayMs;}
+enum class WheelExit { Wait, CloseSetup, Menu, Complete };
+constexpr WheelExit wheelExit(LaunchView view,bool readySurface){
+    switch(view){
+    case LaunchView::Gallery:case LaunchView::Wheel:return WheelExit::Complete;
+    case LaunchView::Chooser:return WheelExit::CloseSetup;
+    case LaunchView::Surface:if(!readySurface)return WheelExit::Wait;break;
+    case LaunchView::Loading:return WheelExit::Wait;
+    default:break;
+    }
+    return WheelExit::Menu;
+}
 enum class LaunchAction { None, ZoomOut, Enter, Cancelled };
 inline constexpr std::uint64_t surfaceZoomIntervalMs=1050;
 
 inline bool stalledGalaxyLoad(bool inGalaxy,LaunchView view,std::uint64_t elapsed){
-    return inGalaxy && view==LaunchView::Loading && elapsed>=45000;
+    // Only time out the gallery loader, never a running Space simulation.
+    constexpr std::uint64_t galleryLoadTimeoutMs = 45000;
+    return inGalaxy && view==LaunchView::Loading && elapsed >= galleryLoadTimeoutMs;
 }
 
 inline LaunchView spaceLaunchView(LaunchView context,bool cinematic,bool confirmed){
@@ -66,25 +140,16 @@ public:
         started_=now;
     }
     bool pending() const{return armed_;}
-    bool waitingForPlayer() const{return waiting_;}
     void cancel(){*this=Handoff{};}
-    void waitForPlayer(std::uint64_t now){
-        if(pending() && !waiting_){
-            waiting_=true;
-            waitingSince_=now;
-        }
-    }
-    void continueAfterPlayer(std::uint64_t now){
-        if(!waiting_)return;
-        started_+=now-waitingSince_;
-        nextZoom_=now+650;
-        zoomAttempts_=0;
-        waiting_=false;
+    bool acceptWheel(Opening& opening,SteveAnswer answer,std::uint64_t now){
+        if(answer!=SteveAnswer::Accept || opening.beat()!=OpeningBeat::Core || pending())return false;
+        opening.advance();
+        arm(now);
+        return true;
     }
 
     LaunchAction step(std::uint64_t now,LaunchView view,bool escape){
         if(!pending())return LaunchAction::None;
-        if(waiting_)return LaunchAction::None;
         const bool inSelector=view==LaunchView::Gallery || view==LaunchView::Wheel || view==LaunchView::Chooser;
         if((escape && inSelector) || view==LaunchView::OtherStage || now-started_>=300000 ||
            (view==LaunchView::Gallery && now-started_>=3000) ||
@@ -110,8 +175,8 @@ public:
     }
 
 private:
-    bool armed_=false,systemSeen_=false,surfaceSeen_=false,waiting_=false;
+    bool armed_=false,systemSeen_=false,surfaceSeen_=false;
     unsigned zoomAttempts_=0;
-    std::uint64_t started_=0,firstSystem_=0,earliestEntry_=0,nextZoom_=0,waitingSince_=0;
+    std::uint64_t started_=0,firstSystem_=0,earliestEntry_=0,nextZoom_=0;
 };
 }

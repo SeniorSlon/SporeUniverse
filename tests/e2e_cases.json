@@ -15,9 +15,12 @@
     "native_menu": ["wheel", "core", "save.recovery"],
     "native_save_card": ["wheel"],
     "native_solar": ["core", "wheel", "lineage"],
+    "season_view": ["core", "wheel", "lineage", "inventory", "save.recovery"],
+    "terrain3d": ["core", "wheel", "lineage"],
     "native_solar_mission": ["core"],
+    "steve_dialogue transition_frame transition_policy": ["core", "wheel"],
     "native_solar_entry": ["core", "wheel"],
-    "mod galaxy_universe universe/dependencies universe/sdk_bindings": ["wheel", "core", "lineage"],
+    "mod stage_render galaxy_universe universe/dependencies universe/sdk_bindings": ["wheel", "core", "lineage"],
     "native_galaxy": ["wheel", "core", "lineage", "flood", "inventory"],
     "universe/state": ["wheel", "core", "lineage", "flood"],
     "universe/persistence universe/campaign_format universe/campaign_types": ["save.recovery", "core", "lineage"],
@@ -43,6 +46,6 @@
   "gaps": {
     "galaxy_expedition galaxy_routes": "Expedition arrival and persistence",
     "work_party": "Visible delivery by gatherers",
-    "fauna living_campaign living_stage planet_flight season season_camera season_course season_view sector_save terrain3d world": "Legacy Living Planet modes"
+    "fauna living_campaign living_stage planet_flight season season_camera season_course sector_save world": "Legacy Living Planet modes"
   }
 }
