@@ -156,6 +156,9 @@ std::wstring planetGoal(const World& world){
 void refresh(SpaceContext context){
     view={};
     view.overlay=overlay;
+    view.readOnly=saveBlocked;
+    if(overlay==season_view::UniverseOverlay::SaveFailed || overlay==season_view::UniverseOverlay::ExitFailed)
+        view.saveError=notice;
     view.open=open;
     view.microscope=viewingColony;
     view.playing=playing;
@@ -405,7 +408,7 @@ void refresh(SpaceContext context){
     }
     if(surface && borrowedSurface && !terraforming && !planetOverview && !surfaceFlight)
         view.climate+=L"\nЛКМ по жителю — выбор";
-    if(liftDeadline)view.outcome=leaveAfterLift?L"Выходим на орбиту перед сохранением…":L"Возвращаемся на орбиту…";
+    if(liftDeadline)view.outcome=leaveAfterLift?L"Вселенная сохранена. Выходим на орбиту…":L"Возвращаемся на орбиту…";
     if(map)view.climate=L"WASD или ПКМ — обзор · Колесо — масштаб";
     if(universeOpen)view.outcome=L"Приблизь галактику колёсиком или выбери её и нажми Enter.";
     else if(map && !regionalNotice.empty())view.outcome=regionalNotice;
@@ -459,9 +462,9 @@ void refresh(SpaceContext context){
         constexpr ULONGLONG noticeDurationMs=6000;
         noticeExpires=now+noticeDurationMs;
     }
-    if(now>=noticeExpires){notice.clear();lastNotice.clear();}
+    if(view.saveError.empty() && now>=noticeExpires){notice.clear();lastNotice.clear();}
     if(saveBlocked)view.outcome=L"Не удалось прочитать сохранение. Запись отключена.";
-    else if(!notice.empty()){
+    if(!notice.empty()){
         if(viewingColony)view.actionStatus=notice;
         else if(surface && borrowedSurface && !liftDeadline)view.milestone=notice;
         else if(!liftDeadline)view.outcome=notice;

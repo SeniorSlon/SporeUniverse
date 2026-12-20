@@ -491,14 +491,31 @@ class Run:
         checkpoint("core.accept")
         time.sleep(1)
         self.click(870, 471)
-        wait("atlas checkpoint", lambda: (ATLAS / f"galaxy-stage-{home}.sav").exists())
-        self.click(873, 32)
-        time.sleep(.6)
-        self.click(480, 268)
+        wait("atlas checkpoint", lambda: "atlas-manual-save" in (ATLAS / "galaxy-atlas.tsv").read_text())
+        self.confirm_atlas_exit()
         launch = ATLAS / "native-solar-launch.tsv"
         wait("return to menu", lambda: launch.exists() and "native-return-complete" in launch.read_text())
         self.stop()
         self.verify_reload(home, before)
+
+    def confirm_atlas_exit(self, *, saved=True, cancel=False):
+        log = ATLAS / "galaxy-atlas.tsv"
+        offset = len(log.read_text())
+        if saved:
+            self.click(600, 372, atlas_hud=True)
+            self.click(1097, 41, atlas_hud=True)
+            wait("pause menu", lambda: "atlas-menu-open" in log.read_text()[offset:])
+        if cancel:
+            self.canvas.image().save(self.output / "pause-menu.png")
+        self.click(600, 352, atlas_hud=True)
+        wait("exit confirmation", lambda: "atlas-exit-confirmation" in log.read_text()[offset:])
+        if cancel:
+            self.canvas.image().save(self.output / "confirm-exit.png")
+            self.click(600, 372, atlas_hud=True)
+            wait("cancel exit", lambda: "atlas-menu-closed" in log.read_text()[offset:])
+            assert "atlas-stage-exiting" not in log.read_text()[offset:]
+            return
+        self.click(600, 320, atlas_hud=True)
 
     def verify_reload(self, home, before):
         self.start()
@@ -559,7 +576,7 @@ class Run:
         wait("Atlas menu", lambda: "atlas-menu-open" in atlas_log.read_text())
         unchanged("after the Save click")
         assert "atlas-manual-save" not in atlas_log.read_text()
-        self.click(600, 339, atlas_hud=True)
+        self.confirm_atlas_exit(saved=False)
         wait("return to main menu", lambda: launch_log.exists() and "native-return-complete" in launch_log.read_text())
         unchanged("after returning to the main menu")
         self.stop()

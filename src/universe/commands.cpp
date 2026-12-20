@@ -35,6 +35,13 @@ bool editableObservedBranch(){
     return branch.count && (viewingColony?branch.stage==evolution::Stage::Cell:
         borrowedSurface && populationView && branch.stage!=evolution::Stage::Cell);
 }
+// Failed background saves stop simulation. Explicit saves already have a modal pause.
+static bool saveFromMenu(){
+    const bool wasPlaying=playing;
+    const bool written=save();
+    playing=wasPlaying;
+    return written;
+}
 void perform(UniverseAction action){
     if(action==UniverseAction::None || action==UniverseAction::Panel)return;
     if(overlay==season_view::UniverseOverlay::PlanetEditor && planetDraft){
@@ -88,19 +95,46 @@ void perform(UniverseAction action){
         }
         return;
     }
+    using Overlay=season_view::UniverseOverlay;
     if(action==UniverseAction::LeaveStage){
-        if(!saveBlocked && !save()){
-            notice=L"Вселенную не удалось сохранить. Попробуйте выйти снова.";
-            overlay=season_view::UniverseOverlay::None;
-            trace("atlas-stage-exit-save-failed");
+        if(overlay==Overlay::Menu){
+            overlay=Overlay::ConfirmExit;
+            trace("atlas-exit-confirmation");
             return;
         }
+        if(overlay==Overlay::ConfirmExit || overlay==Overlay::ExitFailed){
+            if(!saveBlocked){
+                saveStarted=GetTickCount64();
+                overlay=Overlay::SavingExit;
+                return;
+            }
+        }else if(overlay==Overlay::SavingExit){
+            if(!saveFromMenu()){
+                overlay=Overlay::ExitFailed;
+                trace("atlas-stage-exit-save-failed");
+                return;
+            }
+            trace("atlas-stage-exit-saved");
+        }else return;
         if(Simulator::GetCurrentContext()==SpaceContext::Planet && !saveBlocked){
             leaveAfterLift=true;
             overlay=season_view::UniverseOverlay::None;
-            navigate(false);
-            trace("atlas-stage-exit-lifting");
+            if(borrowedSurface || Simulator::GetActivePlanetRecord())navigate(false);
+            if(liftDeadline)trace("atlas-stage-exit-lifting");
+            else{
+                leaveAfterLift=false;
+                notice=L"Не удалось начать взлёт. Повторите выход с орбиты.";
+                trace("atlas-stage-exit-lift-unavailable");
+            }
         }else startStageExit();
+        return;
+    }
+    if(action==UniverseAction::SaveCampaign && overlay==Overlay::Saving){
+        if(saveFromMenu()){
+            overlay=Overlay::Saved;
+            notice.clear();
+            trace("atlas-manual-save");
+        }else overlay=Overlay::SaveFailed;
         return;
     }
     if(!open || !view.enabled[size_t(action)])return;
@@ -136,8 +170,8 @@ void perform(UniverseAction action){
     case UniverseAction::NewGalaxy:createGalaxy();return;
     case UniverseAction::NewPlanet:openPlanetDraft();return;
     case UniverseAction::SaveCampaign:
-        if(save()){notice=L"Вселенная сохранена.";trace("atlas-manual-save");}
-        else notice=L"Не удалось сохранить Вселенную.";
+        saveStarted=GetTickCount64();
+        overlay=Overlay::Saving;
         return;
     case UniverseAction::EditSpecies:
         if(const auto* record=selectedRecord()){

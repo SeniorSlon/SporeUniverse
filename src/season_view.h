@@ -62,10 +62,13 @@ enum class UniverseAction { None, Toggle, Previous, Next, EditSpecies, Seed, Set
     UndoBrush, CommitPlanet, PlanetInventory, InventoryEcology, InventorySpecies, InventoryJournal, InventoryCancelPreview,
     InventoryRowFirst, InventoryRowLast=InventoryRowFirst+5, InventoryFindFirst, InventoryFindLast=InventoryFindFirst+5,
     InventoryIntroduce, InventoryCreateSpecies, EditObserved, InventoryColonies, Count };
-enum class UniverseOverlay { None, Menu, ConfirmBuster, Summary, PlanetEditor, PlanetInventory };
+enum class UniverseOverlay { None, Menu, ConfirmExit, Saving, SavingExit, SaveFailed, ExitFailed, Saved, ConfirmBuster, Summary, PlanetEditor, PlanetInventory };
 enum class InventoryTab { Ecology, Species, Journal, Colonies, Introduce, Library };
 inline constexpr size_t planetInventoryPageSize=6;
 struct UniverseView {
+    bool readOnly=false;
+    UniverseAction hovered=UniverseAction::None,pressed=UniverseAction::None;
+    std::wstring saveError;
     std::wstring title, location, system, climate, species, wildlifeCensus, outcome, milestone, scale, observe, section, freeCamera, details;
     std::wstring sceneEvent,deathReport,cargo,actionStatus;
     std::array<std::wstring,2> communityStocks;

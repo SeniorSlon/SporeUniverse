@@ -129,7 +129,11 @@ void startStageExit(){
                 const auto entry=worldsByPlanetId.find(record->mKey.internalValue);
                 if(entry!=worldsByPlanetId.end() && entry->second.design)canCheckpoint=native_solar::universeMap();
             }
-        if(canCheckpoint)galaxy_planet_native::detachAll();
+        if(canCheckpoint){
+            galaxy_planet_native::detachAll();
+            // An interrupted exit may resume inside the same star system.
+            attachedSystem.reset();
+        }
     }
     releasePresentation();
     leaving=true;
