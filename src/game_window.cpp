@@ -14,6 +14,10 @@ namespace {
 HWND canvas=nullptr;bool keys[256]{},edges[256]{};
 bool stageActive=false,menuActive=false,menuPress=false,universePress=false,nativeHistoryPress=false;
 PointerInput input{};
+#ifdef SPORE_ENTRY_PROBE
+Position menuClick{};
+bool menuClickPending=false;
+#endif
 constexpr UINT nativeZoomMessage=WM_APP+0x51b;
 constexpr UINT nativeCancelMessage=WM_APP+0x51c;
 
@@ -66,6 +70,12 @@ LRESULT CALLBACK events(HWND wnd,UINT msg,WPARAM key,LPARAM param,UINT_PTR,DWORD
  if(move || leftDown || leftUp || rightDown || rightUp){
     auto previous=input.position;
     rememberPointer(wnd,GET_X_LPARAM(param),GET_Y_LPARAM(param));
+#ifdef SPORE_ENTRY_PROBE
+    if(leftDown && !stageActive && !menuActive && input.inside){
+        menuClick=input.position;
+        menuClickPending=true;
+    }
+#endif
     if(stageActive && input.dragging && (move || rightUp)){
         input.deltaX+=input.position.x-previous.x;
         input.deltaY+=input.position.y-previous.y;
@@ -187,6 +197,14 @@ bool bmp(IDirect3DDevice9* d,const std::filesystem::path& file){
 }
 #ifdef SPORE_CORE_PLAYTEST
 bool captureTestLayer(IDirect3DDevice9* device,const std::filesystem::path& file){return bmp(device,file);}
+#endif
+#ifdef SPORE_ENTRY_PROBE
+bool takeMenuClick(Position& click){
+    if(!menuClickPending)return false;
+    click=menuClick;
+    menuClickPending=false;
+    return true;
+}
 #endif
 Position pointer(){return input.position;}
 Position clientSize(){

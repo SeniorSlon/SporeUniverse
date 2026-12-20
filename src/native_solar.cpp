@@ -16,9 +16,14 @@
 #include <Spore/App/IGameModeManager.h>
 #include <Spore/Graphics/IRenderer.h>
 #include <Spore/Graphics/IModelManager.h>
+#include <Spore/Graphics/ILightingManager.h>
 #include <Spore/Simulator/SubSystem/GameModeManager.h>
 #include <Spore/Simulator/SubSystem/SpacePlayerData.h>
 #include <Spore/Simulator/SubSystem/StarManager.h>
+#ifdef SPORE_ENTRY_PROBE
+#include <Spore/Simulator/SubSystem/GameNounManager.h>
+#include <Spore/Simulator/SubSystem/GamePersistenceManager.h>
+#endif
 #include <Spore/Simulator/SubSystem/CommManager.h>
 #include <Spore/Simulator/SubSystem/GameInputManager.h>
 #include <Spore/Simulator/SubSystem/GameTimeManager.h>
@@ -40,6 +45,10 @@
 #include <sstream>
 #include <iomanip>
 #include "sdk/camera.h"
+
+#include <Spore/Graphics/RenderUtils.h>
+#include "transition_frame.h"
+#include "transition_policy.h"
 
 namespace native_solar {
 namespace {
@@ -148,17 +157,18 @@ constexpr float orbitalRate=.26f,journeySpeed=.0039f;
 float rescueRadius=1.f;
 uint32_t randomizedPage=0;
 unsigned setupAdvances=0,tutorialAdvances=0;
-ULONGLONG loadStarted=0,nextSetupAction=0;
+ULONGLONG loadStarted=0,nextSetupAction=0,abortSince=0;
 ULONGLONG surfaceSince=0;
 ULONGLONG galaxyLoadingSince=0,coreStarted=0,returnStarted=0,returnPoll=0;
 ULONGLONG universeOrbitSince=0;
-StevePage stevePage=StevePage::Arrival;
+SteveDialogue dialogue;
 ULONGLONG shotStarted=0;
 bool launchedStock=false,abortRequested=false;
+native_menu::WheelStatus dispatchStatus=native_menu::WheelStatus::Ready;
 enum class Contact { Waiting, Opening, Visible, Closed, Unavailable };
 Contact contactState=Contact::Waiting;
-bool openingFilmDone=false,tutorialSkipRequested=false,launchReachedPlanet=false;
-bool waitingInCore=false,galaxyLoadFailed=false;
+bool openingFilmDone=false,tutorialSkipRequested=false;
+bool galaxyLoadFailed=false;
 native_menu::SolarReturnStep returnStep=native_menu::SolarReturnStep::None;
 LaunchView lastLaunchView=LaunchView::Wheel;
 bool fromStageWheel=false;
@@ -218,6 +228,19 @@ struct PrologueActor {
     bool requested=false;
 };
 PrologueActor captainShip,steveActor;
+// Keep only the asset key. The simulator owns the live ship and can replace
+// it during the core movie. The dialogue must never move that live object.
+ResourceKey campaignShipKey{};
+void rememberCampaignShip(){
+    if(auto* ship=Simulator::GetPlayerUFO()){
+        const auto& key=ship->GetModelKey();
+        if(key.instanceID)campaignShipKey=key;
+    }
+}
+#ifdef SPORE_CORE_PLAYTEST
+bool shipFrameRecorded=false;
+uint32_t drawnShipId=0,drawnShipGroup=0;
+#endif
 
 Vector3 navigationTarget();
 float releaseAlignment();
@@ -260,6 +283,86 @@ void logLaunch(const char* event){
         std::ofstream(launchTracePath,std::ios::app)<<GetTickCount64()<<'\t'<<event<<'\n';
     log(event);
 }
+
+#ifdef SPORE_ENTRY_PROBE
+DirectEntryProbe wheelCandidate;
+StarterIDs wheelStarIDs;
+std::optional<uint32_t> clickedStar;
+std::optional<uint32_t> starAlongRay(float x,float y){
+    auto* manager=GameModeManager.GetCameraManager();
+    auto* viewer=manager?manager->GetViewer():nullptr;
+    auto* stars=Simulator::cStarManager::Get();
+    Vector3 eye,ray;
+    if(!viewer || !stars || !viewer->GetCameraToPoint(x,y,eye,ray))return {};
+    StarPick pick;
+    for(const auto& star:stars->mStarterStarRecords){
+        if(!star)continue;
+        const auto offset=star->mPosition-eye;
+        const float depth=offset.Dot(ray);
+        const auto lateral=offset-ray*depth;
+        pick.add(star->GetID().internalValue,depth,lateral.Dot(lateral));
+    }
+    return pick.result();
+}
+void sampleMenuClick(uint32_t mode){
+    game_window::Position point{};
+    const bool click=game_window::takeMenuClick(point);
+    if(mode!=kGGEMode){
+        if(!stageLaunchPending())clickedStar.reset();
+        return;
+    }
+    if(stageLaunchPending())return;
+    if(click)clickedStar=starAlongRay(point.x,point.y);
+}
+
+void inspectEntry(const char* phaseName,bool sampleWheel){
+    if(launchTracePath.empty())return;
+    auto* stars=Simulator::cStarManager::Get();
+    auto* space=Simulator::SpacePlayerData::Get();
+    auto* active=space && space->mpActiveStar?space->mpActiveStar->mpStarRecord.get():nullptr;
+    std::ofstream out(launchTracePath,std::ios::app);
+    out<<GetTickCount64()<<'\t'<<"entry-probe "<<phaseName
+       <<" persistence="<<(Simulator::cGamePersistenceManager::Get()!=nullptr)
+       <<" nouns="<<(Simulator::cGameNounManager::Get()!=nullptr)
+       <<" stars="<<(stars!=nullptr)<<" space="<<(space!=nullptr);
+    if(sampleWheel)wheelCandidate={};
+    StarterIDs ids;
+    if(stars)for(const auto& item:stars->mStarterStarRecords)
+        if(item)ids.insert(item->GetID().internalValue);
+    const auto report=[&](const char* name,std::optional<uint32_t> value){
+        out<<' '<<name<<'=';
+        if(value)out<<*value;
+        else out<<"none";
+    };
+    out<<" starters="<<ids.size();
+    if(sampleWheel){
+        wheelStarIDs=ids;
+        if(clickedStar && !ids.count(*clickedStar))clickedStar.reset();
+        const auto size=game_window::clientSize();
+        report("center",starAlongRay(size.x*.5f,size.y*.5f));
+    }else if(stars)report("removed",removedStarter(wheelStarIDs,ids));
+    report("click",clickedStar);
+    if(!active){out<<" active=none\n";return;}
+    const auto key=active->GetID().internalValue;
+    out<<" active="<<key;
+    if(sampleWheel && stars){
+        const auto contains=[key](const auto& records){
+            return std::any_of(records.begin(),records.end(),[key](const auto& item){
+                return item && item->GetID().internalValue==key;
+            });
+        };
+        wheelCandidate.observe(key,contains(stars->mStarterStarRecords),contains(stars->mSavedGameStarRecords));
+    }
+    switch(wheelCandidate.compare(key)){
+    case StarMatch::Missing:out<<" wheel=missing";break;
+    case StarMatch::Saved:out<<" wheel=saved";break;
+    case StarMatch::NotStarter:out<<" wheel=not-starter";break;
+    case StarMatch::Different:out<<" wheel=different";break;
+    case StarMatch::Same:out<<" wheel=match";break;
+    }
+    out<<'\n';
+}
+#endif
 
 enum class ContactStart { Wait, Rejected, Started };
 ContactStart showNativeContact(){
@@ -403,6 +506,7 @@ void moveBody(const Vector3& at){
     if(body->mpVisiblePlanet)body->mpVisiblePlanet->SetPosition(at);
 }
 
+ILightingWorldPtr shipLighting;
 void releaseCaptainShip(){
     captainShip={};
     steveActor={};
@@ -411,6 +515,10 @@ void releaseCaptainShip(){
         ModelManager.DisposeWorld(shipWorldId);
         shipWorld=nullptr;
     }
+    if(shipLighting){
+        LightingManager.RemoveLightingWorld(shipWorldId);
+        shipLighting=nullptr;
+    }
 }
 
 bool loadActor(PrologueActor& actor,uint32_t resource,uint32_t group){
@@ -418,6 +526,18 @@ bool loadActor(PrologueActor& actor,uint32_t resource,uint32_t group){
     if(!shipWorld){
         shipWorld=ModelManager.CreateWorld(shipWorldId,"LivingPlanetPrologue");
         if(!shipWorld)return false;
+        shipLighting=LightingManager.CreateLightingWorld(shipWorldId);
+        if(shipLighting){
+            shipLighting->SetLightingState(id("CreatureEditor"));
+            shipWorld->SetLightingWorld(shipLighting.get(),0,false);
+        }
+        if(!shipLighting || shipWorld->GetLightingWorld(0)!=shipLighting.get()){
+            logLaunch(shipLighting?"maxis-actor-lighting-unbound":"maxis-actor-lighting-unavailable");
+            releaseCaptainShip();
+            // Both actors share this world. Retry only when the scene is reopened.
+            captainShip.requested=steveActor.requested=true;
+            return false;
+        }
         shipWorld->SetActive(true);
     }
     actor.requested=true;
@@ -433,14 +553,34 @@ bool loadActor(PrologueActor& actor,uint32_t resource,uint32_t group){
         return false;
     }
     shipWorld->SetInWorld(actor.model.get(),false);
-    logLaunch(resource==maxisSteve?"maxis-steve-loaded":"maxis-long-tail-loaded");
+    if(&actor==&captainShip){
+#ifdef SPORE_CORE_PLAYTEST
+        drawnShipId=resource;
+        drawnShipGroup=group;
+        shipFrameRecorded=false;
+#endif
+        logLaunch(campaignShipKey.instanceID?"campaign-ship-loaded":"maxis-long-tail-loaded");
+    }else logLaunch("maxis-steve-loaded");
     return true;
 }
 
 bool positionActor(const Vector3& center,float size,const Vector3& forward,
                    const Vector3& vertical,bool steve=false){
     auto& actor=steve?steveActor:captainShip;
-    if(size<=0.f || !loadActor(actor,steve?maxisSteve:maxisLongTail,steve?0:stockUfoModels))return false;
+    if(size<=0.f)return false;
+    if(steve){
+        if(!loadActor(actor,maxisSteve,0))return false;
+    }else if(campaignShipKey.instanceID){
+        if(!loadActor(actor,campaignShipKey.instanceID,campaignShipKey.groupID)){
+            if(!shipWorld)return false;
+            // A missing custom model must not leave an empty portrait. Retry
+            // once with the stock UFO, without touching the simulator's ship.
+            logLaunch("campaign-ship-fallback");
+            campaignShipKey=ResourceKey{};
+            actor={};
+            if(!loadActor(actor,maxisLongTail,stockUfoModels))return false;
+        }
+    }else if(!loadActor(actor,maxisLongTail,stockUfoModels))return false;
     const auto sideways=unit(forward.Cross(vertical));
     const auto up=unit(sideways.Cross(forward));
     Math::Matrix3 pose;
@@ -468,6 +608,13 @@ bool renderActors(IDirect3DDevice9* device,App::cViewer& viewer,bool showShip,bo
     place(steveActor,showSteve);
     shipWorld->AsLayer()->DrawLayer(Graphics::IModelWorld::kRenderAll,
         int(Graphics::LayerIndices::TerrainModels),viewers,stats);
+#ifdef SPORE_CORE_PLAYTEST
+    if(showShip && showSteve && !shipFrameRecorded){
+        std::ofstream(livingSaveDirectory/"core-ship.log",std::ios::app)
+            <<"draw "<<drawnShipId<<' '<<drawnShipGroup<<'\n';
+        shipFrameRecorded=true;
+    }
+#endif
     place(captainShip,false);
     place(steveActor,false);
     state->Apply();
@@ -476,7 +623,7 @@ bool renderActors(IDirect3DDevice9* device,App::cViewer& viewer,bool showShip,bo
 }
 
 bool placePrologueActor(App::cViewer& viewer,const terrain3d::Point& pixels,
-                        float width,float height,bool steve=false){
+                        float width,float height,bool steve=false,float axisX=1.f){
     const float nearPlane=viewer.GetNearPlane(),farPlane=viewer.GetFarPlane();
     if(farPlane<=nearPlane)return false;
     Vector3 eye,axis,position,ray,sizingEye,sizeRay,upEye,upRay;
@@ -492,8 +639,11 @@ bool placePrologueActor(App::cViewer& viewer,const terrain3d::Point& pixels,
     const auto center=onPlane(position,ray);
     const auto across=onPlane(sizingEye,sizeRay)-center;
     const auto up=onPlane(upEye,upRay)-center;
-    return positionActor(center,length(across),unit(across-axis*length(across)*.22f),
-        unit(up-axis*length(up)*.32f),steve);
+    // Tilt both screen axes toward the camera to show the hull in three-quarter view.
+    constexpr float yawSlope = .22f;
+    constexpr float pitchSlope = .32f;
+    return positionActor(center,length(across),unit(across*axisX-axis*length(across)*yawSlope),
+        unit(up-axis*length(up)*pitchSlope),steve);
 }
 
 bool inSolarSystem(){
@@ -501,6 +651,30 @@ bool inSolarSystem(){
 }
 
 constexpr int uiLayer=int(Graphics::LayerIndices::UI);
+// Loading screens can present a colour target without depth. In that case the
+// scene's combined colour/depth clear fails and the stock frame shows through.
+class OpeningDepth {
+    IDirect3DDevice9* attached=nullptr;
+public:
+    OpeningDepth(IDirect3DDevice9* device,bool needed){
+        if(!needed)return;
+        IDirect3DSurface9* depth=nullptr;
+        const auto result=device->GetDepthStencilSurface(&depth);
+        if(depth)depth->Release();
+        if(result!=D3DERR_NOTFOUND)return;
+        IDirect3DSurface9* target=nullptr;
+        if(FAILED(device->GetRenderTarget(0,&target)))return;
+        D3DSURFACE_DESC desc{};
+        const auto status=target->GetDesc(&desc);
+        target->Release();
+        if(FAILED(status))return;
+        if(FAILED(device->CreateDepthStencilSurface(desc.Width,desc.Height,D3DFMT_D16,
+            desc.MultiSampleType,desc.MultiSampleQuality,TRUE,&depth,nullptr)))return;
+        if(SUCCEEDED(device->SetDepthStencilSurface(depth)))attached=device;
+        depth->Release();
+    }
+    ~OpeningDepth(){if(attached)attached->SetDepthStencilSurface(nullptr);}
+};
 void hideStockUI(){
     const auto current=Renderer.Layer(uiLayer);
     if(!current)return;
@@ -1439,38 +1613,84 @@ void init(const std::filesystem::path& directory){
     if(!directory.empty())launchTracePath=directory/L"native-solar-launch.tsv";
     livingSaveDirectory=directory;
 }
-void removeSurfaceCameraGuard(){setSurfaceCameraGuard(false);}
+void removeSurfaceCameraGuard(){transition_frame::stop();setSurfaceCameraGuard(false);}
 
+static transition_frame::ApproachClock approachClock;
 void armStageLaunch(){
+    campaignShipKey=ResourceKey{};
     handoff.cancel();
+    transition_frame::start(Graphics::RenderUtils::GetDevice(),launchTracePath);
     opening.begin();
-    stevePage=StevePage::Arrival;
+    dialogue=SteveDialogue{};
     universeOrbitSince=0;
     randomizedPage=0;
     setupAdvances=0;
     tutorialAdvances=0;
     coreStarted=loadStarted=GetTickCount64();
     surfaceSince=galaxyLoadingSince=0;
-    waitingInCore=galaxyLoadFailed=false;
-    abortRequested=openingFilmDone=tutorialSkipRequested=launchReachedPlanet=false;
+    launchedStock=galaxyLoadFailed=false;
+    dispatchStatus=native_menu::WheelStatus::Ready;
+    abortRequested=openingFilmDone=tutorialSkipRequested=false;
     contactState=Contact::Waiting;
     lastLaunchView=LaunchView::Wheel;
     game_window::setStageActive(true);
     logLaunch("wheel-start");
-    nextSetupAction=loadStarted+250;
-    handoff.arm(loadStarted);
-    launchedStock=native_menu::launchSpaceOnSelectedStar();
+#ifdef SPORE_ENTRY_PROBE
+    inspectEntry("wheel",true);
+#endif
+}
+
+// Keep the selected star and wheel intact until Steve's invitation is accepted.
+// Starting setup earlier lets the stock loading screen take over the dialogue.
+// Spore builds setup pages asynchronously. After a click allow extra time
+// for the page to disappear before looking for another button.
+constexpr ULONGLONG firstSetupPollMs = 250;
+constexpr ULONGLONG setupPollMs = 280;
+constexpr ULONGLONG afterSetupClickMs = 650;
+// Bound automatic input if the stock sequence changes or a page stalls.
+constexpr unsigned maxSetupActions = 16;
+constexpr unsigned maxTutorialDismissals = 4;
+// A wheel that never closes suggests failed dispatch. Once setup advances,
+// allow slower machines to finish creating the world.
+constexpr ULONGLONG wheelDispatchTimeoutMs = 8000;
+
+static void launchAcceptedWheel(ULONGLONG now){
+    loadStarted=now;
+    nextSetupAction = now + firstSetupPollMs;
+#ifdef SPORE_ENTRY_PROBE
+    inspectEntry("accept",true);
+#endif
+    dispatchStatus=native_menu::launchSpaceOnSelectedStar();
+    launchedStock=dispatchStatus==native_menu::WheelStatus::Starting;
     if(!launchedStock){
         handoff.cancel();
+        transition_frame::end();
         opening.fail();
-        logLaunch("wheel-dispatch-unavailable");
+        logLaunch(dispatchStatus==native_menu::WheelStatus::Locked?"wheel-space-locked":"wheel-dispatch-unavailable");
     }else logLaunch("native-boot-requested");
+}
+void syncOpeningUI(bool overlayAvailable){
+    if(phase!=Phase::Idle || opening.beat()==OpeningBeat::Idle)return;
+    if(!overlayAvailable && opening.beat()==OpeningBeat::Core){
+        dialogue.visible=false;
+        dialogue.captured=-1;
+        transition_frame::end();
+    }
+    // Space may register a fresh UI layer during setup. Keep its windows alive
+    // for the handoff, but hide the layer only while our replacement owns a slot.
+    if(opening.coversStockUI(overlayAvailable))hideStockUI();
+    else restoreStockUI();
 }
 bool stageLaunchPending(){return opening.beat()!=OpeningBeat::Idle;}
 void cancelStageLaunch(){
     if(opening.beat()==OpeningBeat::Idle)return;
+    abortRequested=false;
+#ifdef SPORE_ENTRY_PROBE
+    clickedStar.reset();
+#endif
     logLaunch("wheel-cancelled");
     handoff.cancel();
+    transition_frame::end();
     opening.clear();
     native_menu::setWheelStatus(native_menu::WheelStatus::Ready);
     releaseCaptainShip();
@@ -1481,7 +1701,10 @@ void cancelStageLaunch(){
 void exit(){
     restoreJumpPause();
     releaseCaptainShip();
-    if(phase==Phase::Idle)return;
+    if(phase==Phase::Idle){
+        cancelStageLaunch();
+        return;
+    }
     auto manager=GameModeManager.GetCameraManager();
     const bool sameSystem=inSolarSystem() && Simulator::GetActiveStar()==star.get();
     if(sameSystem && !orbitBound())moveBody(origin);
@@ -1593,16 +1816,34 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
     observeCore(trace.parent_path(),mode);
 #endif
     if(tracePath!=trace)tracePath=trace;
+#ifdef SPORE_ENTRY_PROBE
+    sampleMenuClick(mode);
+#endif
     if(updateCrossing(pressed[VK_ESCAPE]))return;
+    // A stuck movie, a missing setup page or a pending exit can all bypass
+    // the normal launch timeout. Bound cancellation before any early return.
+    if(abortRequested && releaseWheelControl(GetTickCount64()-abortSince,pressed[VK_ESCAPE])){
+        returnStarted=0;
+        logLaunch("wheel-return-control-to-spore");
+        cancelStageLaunch();
+        return;
+    }
     if(returnStarted){
         const auto now=GetTickCount64();
         if(mode==kGGEMode){
             returnStarted=0;
+            if(abortRequested)cancelStageLaunch();
             logLaunch("native-return-complete");
         }else if(now-returnStarted>=((returnStep==native_menu::SolarReturnStep::SavedCampaign ||
                    returnStep==native_menu::SolarReturnStep::SaveAcknowledged)?45000u:10000u)){
-            returnStarted=0;
-            logLaunch("native-return-left-to-player");
+            if(abortRequested && returnStep==native_menu::SolarReturnStep::DiscardPrompt){
+                // The confirmation was sent. Never toggle pause during the map load.
+                returnStarted=now;
+                logLaunch("wheel-waiting-for-gallery");
+            }else{
+                returnStarted=0;
+                logLaunch(abortRequested?"wheel-return-retry":"native-return-left-to-player");
+            }
         }else if(now>=returnPoll){
             returnPoll=now+250;
             const auto step=native_menu::advanceSolarReturn(returnStep,saveReturningCampaign);
@@ -1626,6 +1867,7 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
     if(!home || visitHome!=home->mKey.internalValue){
         if(campaignOffer)cancelStageLaunch();
         insideCore=awaitingOffer=sawFilm=metSteve=campaignOffer=false;
+        campaignShipKey=ResourceKey{};
         visitHome.reset();
         if(home)visitHome=home->mKey.internalValue;
     }
@@ -1633,7 +1875,11 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
         const auto context=Simulator::GetCurrentContext();
         const auto* record=Simulator::GetActiveStarRecord();
         const bool atCore=context==SpaceContext::SolarSystem && record && record->mType==Simulator::StarType::GalacticCore;
+        // Capture before the cinematic hides the UFO. Refresh on each visit
+        // so changing ships between invitations also changes the portrait.
+        if(context==SpaceContext::Galaxy && !awaitingOffer)rememberCampaignShip();
         if(atCore && !insideCore){
+            rememberCampaignShip();
             awaitingOffer=true;
             sawFilm=false;
             metSteve=metSteve || hasCoreReward();
@@ -1647,9 +1893,11 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
                (context==SpaceContext::Galaxy || context==SpaceContext::SolarSystem)){
                 metSteve=true;
                 awaitingOffer=false;
+                if(!campaignShipKey.instanceID)rememberCampaignShip();
                 campaignOffer=true;
+                transition_frame::start(Graphics::RenderUtils::GetDevice(),launchTracePath);
                 opening.begin();
-                stevePage=StevePage::Arrival;
+                dialogue=SteveDialogue{};
                 contactState=Contact::Waiting;
                 coreStarted=GetTickCount64();
                 game_window::setStageActive(true);
@@ -1660,9 +1908,28 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
     if(phase==Phase::Idle){
         const auto beat=opening.beat();
         if(beat!=OpeningBeat::Idle){
-            const auto answer=beat==OpeningBeat::Core?
-                answerSteve(stevePage,pressed[VK_RETURN] || pressed[VK_SPACE],pressed['1'],pressed['2'],pressed['3']):
-                SteveAnswer::Stay;
+            auto answer=SteveAnswer::Stay;
+            if(!abortRequested && beat==OpeningBeat::Core){
+                const auto mouse=game_window::takePointerInput();
+                const bool pageReady=dialogue.visible && transition_frame::pageShown();
+                Orbit layout;
+                layout.width=float(mouse.clientWidth);
+                layout.height=float(mouse.clientHeight);
+                auto hit=[&](game_window::Position p){
+                    if(!mouse.inside || !pageReady)return -1;
+                    const auto local=season_view::solarSteveLocal(layout,{p.x,p.y});
+                    return steveHit(dialogue.view.choice,local.x,local.y);
+                };
+                // Down and up can arrive in the same update at different positions.
+                if(mouse.clicked)dialogue.pointer(hit(mouse.click),true,true,false);
+                const int action=dialogue.pointer(hit(mouse.released?mouse.release:mouse.position),
+                                                  false,mouse.leftDown,mouse.released);
+                if(!pressed[VK_ESCAPE] && pageReady){
+                    const auto previous=dialogue.page;
+                    answer=dialogue.input(action,pressed[VK_RETURN] || pressed[VK_SPACE],pressed['1'],pressed['2'],pressed['3']);
+                    if(previous!=dialogue.page)transition_frame::end();
+                }
+            }
             if(campaignOffer){
                 if(answer==SteveAnswer::Accept || answer==SteveAnswer::Refuse || pressed[VK_ESCAPE]){
                     campaignOffer=false;
@@ -1673,47 +1940,44 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
                 }
                 return;
             }
-            if(answer==SteveAnswer::Refuse && Simulator::IsStageGameMode() &&
-               !native_menu::solarSetupVisible() && !native_menu::solarLoadingTitleVisible()){
-                logLaunch("prologue-steve-refused");
-                cancelStageLaunch();
-                return;
-            }
+            const auto now=GetTickCount64();
             if(pressed[VK_ESCAPE] || answer==SteveAnswer::Refuse){
+                if(!launchedStock){
+                    cancelStageLaunch();
+                    return;
+                }
+                if(!abortRequested)abortSince=now;
                 abortRequested=true;
                 logLaunch("opening-escape");
             }
-            if(abortRequested){
-                if(mode==kGGEMode){
-                    if(launchedStock && native_menu::solarSetupVisible() && !native_menu::closeSolarSetup())
-                        game_window::cancelNativeSetup();
-                    cancelStageLaunch();
-                }else if(Simulator::IsStageGameMode()){
-                    cancelStageLaunch();
-                    returnToGalaxy();
+            if(beat==OpeningBeat::Core){
+                if(handoff.acceptWheel(opening,answer,now)){
+                    logLaunch("prologue-return");
+                    approachClock={};
+                    transition_frame::beginApproach();
+                    loadStarted=now;
                 }
                 return;
             }
-            if(beat!=OpeningBeat::Loading && beat!=OpeningBeat::Core)return;
-            const auto now=GetTickCount64();
-            if(answer==SteveAnswer::Accept){
-                opening.advance();
-                if(waitingInCore){
-                    waitingInCore=false;
-                    handoff.continueAfterPlayer(now);
-                    loadStarted=now;
-                }
-                logLaunch("prologue-return");
+            if(!abortRequested && beat!=OpeningBeat::Loading)return;
+            // Allow one visible approach frame before the synchronous Space setup.
+            if(!launchedStock && beat==OpeningBeat::Loading){
+                if(transition_frame::canLaunch(transition_frame::primed(),now-loadStarted))
+                    launchAcceptedWheel(now);
+                return;
             }
             const auto view=currentLaunchView(mode,galleryReady);
             if(mode==kGGEMode && view==LaunchView::Loading){
                 if(!galaxyLoadingSince)galaxyLoadingSince=now;
             }else galaxyLoadingSince=0;
             if(view==LaunchView::Surface){
-                launchReachedPlanet=true;
                 if(!surfaceSince)surfaceSince=now;
             }else surfaceSince=0;
             if(view!=lastLaunchView){
+#ifdef SPORE_ENTRY_PROBE
+                if(view==LaunchView::Surface || view==LaunchView::System || view==LaunchView::Chooser)
+                    inspectEntry(view==LaunchView::Surface?"surface":view==LaunchView::System?"system":"setup",false);
+#endif
                 switch(view){
                 case LaunchView::Gallery:logLaunch("engine-gallery");break;
                 case LaunchView::Wheel:logLaunch("engine-wheel");break;
@@ -1725,36 +1989,53 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
                 }
                 lastLaunchView=view;
             }
-            if(galaxyLoadingSince && stalledGalaxyLoad(true,view,now-galaxyLoadingSince)){
+            if(abortRequested && mode==kGGEMode && (galaxyLoadFailed || view!=LaunchView::Loading)){
+                if(wheelExit(view,false,now-abortSince)==WheelExit::Complete || galaxyLoadFailed){
+                    if(view==LaunchView::Chooser)logLaunch("wheel-cancel-restored-stock-ui");
+                    cancelStageLaunch();
+                }else if(launchedStock && native_menu::solarSetupVisible() && now>=nextSetupAction){
+                    nextSetupAction = now + afterSetupClickMs;
+                    if(!native_menu::closeSolarSetup())game_window::cancelNativeSetup();
+                }
+                return;
+            }
+            const auto timeout=galleryTimeout(mode==kGGEMode,view,now-galaxyLoadingSince,abortRequested);
+            if(timeout==GalleryTimeout::RestoreControls){
+                logLaunch("wheel-cancel-gallery-load-stalled");
+                cancelStageLaunch();
+                return;
+            }
+            if(timeout==GalleryTimeout::ShowError){
                 handoff.cancel();
+                transition_frame::end();
                 opening.fail();
                 galaxyLoadFailed=true;
                 logLaunch("native-galaxy-load-stalled");
                 return;
             }
             if(now>=nextSetupAction){
-                nextSetupAction=now+280;
+                nextSetupAction = now + setupPollMs;
                 if(view==LaunchView::Loading)traceSetup();
-                if(view==LaunchView::Chooser && setupAdvances<16){
+                if(view==LaunchView::Chooser && setupAdvances < maxSetupActions){
                     traceSetup();
                     const auto step=native_menu::advanceSolarSetup(randomizedPage);
                     if(step!=native_menu::SetupAction::None){
                         ++setupAdvances;
-                        nextSetupAction=now+650;
+                        nextSetupAction = now + afterSetupClickMs;
                         logLaunch(step==native_menu::SetupAction::Defaults?"native-defaults-requested":"native-setup-advanced");
                     }
                 }else if(view==LaunchView::Loading && Simulator::IsSpaceGame() &&
                          Simulator::GetCurrentContext()==SpaceContext::Planet &&
                          native_menu::finishSolarOpeningCinematic()){
-                    nextSetupAction=now+650;
+                    nextSetupAction = now + afterSetupClickMs;
                     openingFilmDone=true;
                     logLaunch("native-start-film-confirmed");
                     return;
-                }else if(view==LaunchView::Surface && tutorialAdvances<4){
+                }else if(view==LaunchView::Surface && tutorialAdvances < maxTutorialDismissals){
                     traceSetup();
                     if(native_menu::dismissSolarTutorial(tutorialAdvances>0)){
                         ++tutorialAdvances;
-                        nextSetupAction=now+650;
+                        nextSetupAction = now + afterSetupClickMs;
                         logLaunch("native-tutorial-dismissed");
                         return;
                     }
@@ -1763,17 +2044,15 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
             constexpr ULONGLONG introFilmGrace=15000;
             const bool readySurface=view==LaunchView::Surface &&
                 (openingFilmDone || now-surfaceSince>=introFilmGrace);
-            if(opening.beat()==OpeningBeat::Core && (readySurface || view==LaunchView::System)){
-                handoff.waitForPlayer(now);
-                waitingInCore=true;
+            // The opening film swallows the pause command. Keep advancing it
+            // behind our scene until Spore can actually open the exit menu.
+            if(abortRequested){
+                if(!wheelReturnDelayed(now-abortSince) && wheelExit(view,readySurface)==WheelExit::Menu)
+                    returnToGalaxy();
                 return;
             }
             if(view==LaunchView::Surface){
                 if(!readySurface)return;
-                if(handoff.waitingForPlayer()){
-                    handoff.continueAfterPlayer(now);
-                    loadStarted=now;
-                }
                 if(!tutorialSkipRequested){
                     tutorialSkipRequested=true;
                     if(skipFlightSchool())logLaunch("native-flight-school-skipped");
@@ -1787,12 +2066,15 @@ void update(const bool* held,const bool* pressed,float dt,uint32_t mode,bool gal
             else if(action==LaunchAction::Enter && universeOrbitSince && now-universeOrbitSince>=2300 &&
                     native_galaxy::beginStage()){
                 handoff.cancel();
+                transition_frame::end();
                 opening.clear();
+                restoreStockUI();
                 releaseCaptainShip();
                 logLaunch("galaxy-stage-entered");
-            }else if(action==LaunchAction::Cancelled || now-loadStarted>=180000 ||
-                     (view==LaunchView::Wheel && now-loadStarted>=8000 && !setupAdvances)){
+            }else if(action==LaunchAction::Cancelled || now-loadStarted >= worldCreationTimeoutMs ||
+                     (view==LaunchView::Wheel && now-loadStarted >= wheelDispatchTimeoutMs && !setupAdvances)){
                 handoff.cancel();
+                transition_frame::end();
                 opening.fail();
                 native_menu::setWheelStatus(native_menu::WheelStatus::Ready);
                 logLaunch("wheel-boot-failed");
@@ -2300,52 +2582,66 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
     orbit.width=size.x;
     orbit.height=size.y;
     if(preparing){
+        const OpeningDepth depth(device,opening.beat()==OpeningBeat::Core || opening.beat()==OpeningBeat::Loading);
         using season_view::SolarShot;
         const auto show=[&](const wchar_t* title,const wchar_t* text,const wchar_t* controls,SolarShot shot=SolarShot::None){
             season_view::drawSolarHud(device,orbit,title,text,controls,true,-1,shot==SolarShot::None,shot);
         };
         const auto briefing=[&](const wchar_t* status){
             const bool descent=contactState==Contact::Closed;
-            const float time=float(GetTickCount64()-loadStarted)*.001f;
+            const float time=float(approachClock.sample(GetTickCount64()))*.001f;
             const bool scene=terrain3d::drawSolarApproach(device,orbit.width,orbit.height,time,descent);
             if(scene && viewer && placePrologueActor(*viewer,
-                terrain3d::solarApproachShip(orbit.width,orbit.height,time,descent),orbit.width,orbit.height))
+                terrain3d::solarApproachShip(orbit.width,orbit.height,time,descent),
+                orbit.width,orbit.height,false,coreComposition(orbit.width,orbit.height).shipAxisX))
                 renderActors(device,*viewer,true,false);
-            season_view::drawSolarHud(device,orbit,L"Вселенная",
-                L"Открывай миры и наблюдай за их обитателями. На пустых планетах можно посеять жизнь.",
-                status,false,-1,!scene,SolarShot::Travel);
+            const auto hint=launchedStock?L"Esc — в галактику":L"Esc — к выбору этапа";
+            const bool hud=season_view::drawSolarHud(device,orbit,L"",status,abortRequested?L"":hint,false,-1,!scene,SolarShot::Approach);
+            if(scene && hud && (opening.beat()==OpeningBeat::Loading || abortRequested))transition_frame::capture(device);
         };
+        if(abortRequested){
+            briefing(wheelReturnDelayed(GetTickCount64()-abortSince)?
+                L"Игра пока не подтвердила выход. Нажми Esc, чтобы вернуть управление Spore.":L"Возвращаемся в галактику…");
+            return;
+        }
         switch(opening.beat()){
         case OpeningBeat::Core:{
             const float time=float(GetTickCount64()-coreStarted)*.001f;
             const bool scene=terrain3d::drawSolarCore(device,orbit.width,orbit.height,time);
             const float size=std::min(orbit.width,orbit.height);
-            const bool meeting=time>=2.5f;
+            // Let the galaxy fade in before revealing the ships and enabling dialogue.
+            constexpr float shipRevealSeconds = .65f;
+            const bool meeting = time >= shipRevealSeconds;
+            const auto frame=coreComposition(orbit.width,orbit.height);
             const bool showShip=scene && viewer && meeting && placePrologueActor(*viewer,
-                {orbit.width*.35f,orbit.height*.43f,size*.116f},orbit.width,orbit.height);
+                {frame.shipX,orbit.height*.43f,frame.shipRadius},orbit.width,orbit.height,false,frame.shipAxisX);
             const bool showSteve=scene && viewer && meeting && placePrologueActor(*viewer,
-                {orbit.width*.59f,orbit.height*.38f+size*.008f*std::sin(time*1.6f),size*.172f},
+                {frame.steveX,orbit.height*.38f+size*.008f*std::sin(time*1.6f),frame.steveRadius},
                 orbit.width,orbit.height,true);
             const bool actorsRendered=viewer && renderActors(device,*viewer,showShip,showSteve);
-            if(!meeting && scene)break;
-            struct Speech { const wchar_t* title;const wchar_t* line; };
-            constexpr Speech speeches[]{
-                {L"Стив · В центре галактики",L"«Ты добрался до центра галактики, капитан. Этот корабль провёл тебя через тысячи миров. Хочешь увидеть Вселенную целиком?»"},
-                {L"Стив · Следующая ступень",L"«Есть одна цена. Ты оставишь корабль и своё тело. Зато сможешь одним взглядом охватить галактику, а потом спуститься к самой маленькой клетке.»"},
-                {L"Стив · Твой выбор",L"«Если согласишься, сможешь менять целые миры. Даже Посохом Жизни. Но кто выживет и кого встретит среди звёзд, решит сама жизнь.»"},
-                {L"Капитан · Что я смогу делать?",L"«Наблюдай, как соседние цивилизации находят друг друга. А если посеешь жизнь, помоги ей вырасти и дождись, пока её потомки сами заселят другой мир.»"},
-                {L"Капитан · Что будет с моим телом?",L"«Ты оставишь его здесь. На поверхности сможешь летать свободно, как наблюдатель. Твои подопечные продолжат жить, даже когда ты смотришь на другую планету.»"}
+            if(!meeting && scene){
+                transition_frame::capture(device);
+                dialogue.visible=false;
+                break;
+            }
+            constexpr const wchar_t* speeches[]{
+                L"А, капитан! Помнишь, с чего ты начинал?\nКогда-то весь твой мир помещался в одной капле.",
+                L"Хочешь посмотреть, как всё начнётся снова?\nТолько корабль и тело придётся оставить здесь.",
+                L"",
+                L"Выбери пустой океан и посели в нём клетку.\nА потом погляди, кто первым вылезет на берег!",
+                L"Я за ним присмотрю. Обещаю не щекотать!\nБез тела ты сможешь летать от мира к миру."
             };
-            const auto& speech=speeches[unsigned(stevePage)];
-            season_view::drawSolarHud(device,orbit,speech.title,speech.line,
-                stevePage==StevePage::Choice?L"1 — о мирах · 2 — о теле · Enter — согласиться · 3 — отказаться":
-                    L"Enter — продолжить · Esc — выйти",false,-1,!scene,
-                actorsRendered && showSteve?SolarShot::Core:SolarShot::CorePortrait);
+            dialogue.visible=season_view::drawSolarHud(device,orbit,L"",speeches[unsigned(dialogue.page)],L"",false,-1,!scene,
+                actorsRendered && showSteve?SolarShot::Core:SolarShot::CorePortrait,dialogue.view);
+            if(dialogue.visible){
+                transition_frame::drawPage();
+                if(scene)transition_frame::capture(device);
+            }else transition_frame::end();
             break;
         }
         case OpeningBeat::Contact:
             if(contactState!=Contact::Unavailable){
-                briefing(L"Открывается связь с экипажем…   ·   Esc — в галактику");
+                briefing(L"Открывается связь с экипажем…");
                 return;
             }
             show(L"Сигнал с поверхности",
@@ -2389,20 +2685,18 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
                 if(std::filesystem::exists(directory/L"native-surface-capture.flag",ec))
                     game_window::captureRequestedFrame(device,directory);
             }
-            if(abortRequested)
-                show(L"Живая планета",L"Возвращаемся в галактику…",L"");
-            else if(contactState==Contact::Closed)
-                briefing(L"Корабль сближается с планетой…   ·   Esc — в галактику");
-            else if(launchReachedPlanet)
-                briefing(L"Экипаж готовится выйти на связь…   ·   Esc — в галактику");
-            else if(lastLaunchView==LaunchView::Chooser || lastLaunchView==LaunchView::Wheel)
-                briefing(L"Подготовка корабля и экипажа…   ·   Esc — отменить");
+            if(contactState==Contact::Closed)
+                briefing(L"Корабль сближается с планетой…");
             else
-                briefing(L"Загрузка системы…   ·   Esc — в галактику");
+                briefing(L"Загрузка Вселенной…");
             break;
         }
         case OpeningBeat::Failed:
-            if(galaxyLoadFailed)show(L"Spore не загрузила звёздную систему",
+            if(dispatchStatus==native_menu::WheelStatus::Locked)
+                show(L"«Космос» пока закрыт",L"Сначала открой этап «Космос» в Spore.",L"Esc — к выбору этапа");
+            else if(dispatchStatus==native_menu::WheelStatus::Unavailable)
+                show(L"Выбор звезды недоступен",L"Открой колесо этапов заново.",L"Esc — закрыть сообщение");
+            else if(galaxyLoadFailed)show(L"Spore не загрузила звёздную систему",
                 L"Внутренняя загрузка игры остановилась. Закрой Spore и запусти её снова.",
                 L"Esc — скрыть сообщение");
             else show(L"Не удалось выйти на орбиту",

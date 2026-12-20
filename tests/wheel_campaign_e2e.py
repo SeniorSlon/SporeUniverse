@@ -10,7 +10,7 @@ import time
 from PIL import ImageChops, ImageStat
 
 from core_campaign_e2e import (
-    ATLAS, KIT, PROFILE, ROOT, Run, profile_lock, require_external_archive, substitute, wait,
+    ATLAS, KIT, PROFILE, ROOT, Run, ea_logo, profile_lock, require_external_archive, substitute, wait,
 )
 
 
@@ -53,8 +53,7 @@ class WheelRun(Run):
                     self.click(658, 158)
             else:
                 # The EA logo may pause partway through its fade-in.
-                ea = (min(image.getpixel((480, 140))) > 55 and min(image.getpixel((600, 270))) > 55
-                      and max(image.getpixel((480, 80))) < 35 and max(image.getpixel((480, 430))) < 35)
+                ea = ea_logo(image)
                 red, green, blue = image.getpixel((345, 250))
                 spore = (red < 40 and green > 65 and blue > green + 35
                          and min(image.getpixel((480, 270))) > 200)
@@ -151,11 +150,33 @@ class WheelRun(Run):
         self.check_preview("reopened")
         self.shot().save(self.output / "wheel-reopened.png")
         self.click(477, 337)
-        self.until_step("reach Steve's wheel-entry prologue", lambda: self.state()[3] == "1", 180)
+        self.until_step("meet Steve before Space starts", lambda: self.gallery() == ["steve", "arrival"])
+        self.canvas.tap("ESC")
+        self.until_step("return to the selected wheel", lambda: self.gallery()[:2] == ["wheel", "1"])
+        trace = ATLAS / "native-solar-launch.tsv"
+        assert "native-boot-requested" not in trace.read_text(), "Esc dispatched the Space button"
+        assert not self.log.exists(), "Esc from Steve's invitation started Space"
+        assert self.saves("*") == before_wheel, "Esc from Steve's invitation changed native saves"
+        assert not list(ATLAS.glob("galaxy-stage-*.sav")), "Esc created an Atlas save"
+        self.click(477, 337)
+        self.until_step("reopen Steve's invitation", lambda: self.gallery() == ["steve", "arrival"])
         self.shot().save(self.output / "prologue.png")
+        self.canvas.image().save(self.output / "prologue-native.png")
+        def advance(page):
+            self.click(600, 625, atlas_hud=True)
+            self.until_step(f"read Steve's {page}", lambda: self.gallery() == ["steve", page])
+        advance("offer")
+        advance("choice")
+        for page, y in [("worlds", 413), ("body", 465)]:
+            self.click(600, y, atlas_hud=True)
+            self.until_step(f"ask about {page}", lambda: self.gallery() == ["steve", page])
+            self.shot().save(self.output / f"answer-{page}.png")
+            advance("choice")
+        self.shot().save(self.output / "choices.png")
+        assert not self.log.exists(), "Questions started Space before acceptance"
+        assert "native-boot-requested" not in trace.read_text(), "Questions dispatched the Space button"
         self.step = "accept Steve's invitation in the prologue"
-        for _ in range(3):
-            self.canvas.tap("ENTER")
+        self.click(600, 517, atlas_hud=True)
         self.until_step("arrive at the Atlas from the wheel", lambda: self.state()[4] == "1", 180)
         home = self.state()[5]
         assert home.isdecimal() and int(home), "The Atlas did not report a home planet"
@@ -169,7 +190,6 @@ class WheelRun(Run):
         self.click(873, 32)
         time.sleep(.6)
         self.click(480, 268)
-        trace = ATLAS / "native-solar-launch.tsv"
         self.until_step("return through the native save flow",
                         lambda: trace.exists() and "native-return-complete" in trace.read_text(), 60)
         after = self.saves("*.spo")

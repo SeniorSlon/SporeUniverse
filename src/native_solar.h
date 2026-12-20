@@ -8,6 +8,7 @@ namespace native_solar {
 void init(const std::filesystem::path& directory);
 void removeSurfaceCameraGuard();
 void armStageLaunch();
+void syncOpeningUI(bool overlayAvailable);
 bool universeMap();
 bool universeSystem(Simulator::cStarRecord*);
 bool universeLand(Simulator::cPlanet*);
