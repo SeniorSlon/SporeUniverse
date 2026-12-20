@@ -39,6 +39,10 @@ If an update reports a missing GetDefaultTerrainThemeFlora or PickAnimalSpecies 
 
 ![Hovering over the blue spiral shows the Universe stage description](assets/readme/stage-wheel.png)
 
+When starting from the stage wheel, press **Esc** or decline to return directly to the wheel. Loading starts after you accept. Press **Esc** during the approach to cancel. If Spore has already started loading Space, wait for it to return to the galaxy. If the exit is still pending after 45 seconds, press **Esc** again to return to Spore's own controls. After three minutes, the mod returns control to Spore automatically.
+
+In either opening, click **Продолжить** (Continue) or press Space to advance. Click a question, then choose **Продолжить** to return to the list. You can ask either question again. **Я готов** (I’m ready) accepts the invitation. **Я пока останусь здесь** (I’ll stay here for now) declines it.
+
 **Continue your Space campaign.** Fly into the galactic core and press **Enter** to advance through Steve's dialogue. At the choice screen, **1** and **2** ask questions, **Enter** accepts, **3** declines and **Esc** closes the dialogue. If you decline, you can keep flying and come back later.
 
 ## Raise your first species

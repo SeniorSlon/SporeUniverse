@@ -17,7 +17,7 @@ GOAL = 90
 GAME = set("""
 fauna galaxy_camera galaxy_camera_native galaxy_native_herds galaxy_planet_native galaxy_planet_preview
 galaxy_surface galaxy_universe galaxy_wildlife_view game_window mod native_galaxy native_menu
-native_save_card native_solar scene season_view space_skin terrain3d
+native_save_card native_solar scene season_view space_skin terrain3d transition_frame
 """.split())
 
 

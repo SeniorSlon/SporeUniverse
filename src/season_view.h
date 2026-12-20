@@ -2,6 +2,7 @@
 
 #include "scene.h"
 #include "season.h"
+#include "steve_dialogue.h"
 #include <array>
 
 namespace planet_flight { class Flight; }
@@ -41,10 +42,12 @@ enum class FlightControl { None, Pulse, Roots, Membrane, Rescue, Continue, Edit,
 FlightControl flightHit(const Orbit&,const planet_flight::Flight&,ScreenPoint);
 bool flightBounds(const Orbit&,const planet_flight::Flight&,FlightControl,ScreenPoint&);
 bool drawFlightHud(IDirect3DDevice9*,const Orbit&,const planet_flight::Flight&,ScreenPoint pointer,bool pointerDown,bool saveFailed);
-enum class SolarShot { None, Contact, Fall, Awaken, Travel, Chart, Core, CorePortrait, Organs, StarRoutes, Refine,
+enum class SolarShot { None, Contact, Fall, Awaken, Approach, Travel, Chart, Core, CorePortrait, Organs, StarRoutes, Refine,
                        UniverseTransition };
 bool drawSolarHud(IDirect3DDevice9*,const Orbit&,const wchar_t* goal,const wchar_t* hint,const wchar_t* controls,
-                  bool radio=false,int progress=-1,bool cover=false,SolarShot shot=SolarShot::None);
+                  bool radio=false,int progress=-1,bool cover=false,SolarShot shot=SolarShot::None,
+                  native_solar::SteveView steve={});
+ScreenPoint solarSteveLocal(const Orbit&,ScreenPoint);
 int solarOrganHit(const Orbit&,ScreenPoint);
 int solarStarRouteHit(const Orbit&,ScreenPoint);
 bool solarRefineHit(const Orbit&,ScreenPoint);

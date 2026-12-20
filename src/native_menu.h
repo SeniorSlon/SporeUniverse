@@ -14,7 +14,6 @@ bool takeStart();
 void writeWheelState(std::ostream& out);
 #endif
 bool stageWheelOpen();
-bool launchSpaceOnSelectedStar();
 enum class SetupAction { None, Defaults, Name, Next };
 bool solarSetupVisible();
 void writeSolarSetup(std::ostream& out);
@@ -35,6 +34,10 @@ enum class SolarReturnStep { None, OpeningMenu, Menu, SavePrompt, DiscardPrompt,
 SolarReturnStep advanceSolarReturn(SolarReturnStep previous,bool saveCampaign);
 bool dismissSolarTutorial(bool offeredOptOut);
 enum class WheelStatus { Ready, Starting, Locked, Unavailable };
+constexpr WheelStatus launchStatus(bool available,bool enabled){
+    return !available?WheelStatus::Unavailable:enabled?WheelStatus::Starting:WheelStatus::Locked;
+}
+WheelStatus launchSpaceOnSelectedStar();
 void setWheelStatus(WheelStatus);
 bool pointerDown(float x,float y,int clientWidth,int clientHeight);
 bool pointerUp(float x,float y,int clientWidth,int clientHeight);

@@ -33,6 +33,14 @@ def wait(label, observe, timeout=35):
     raise TimeoutError(label)
 
 
+def ea_logo(image):
+    # Spore can pause mid-fade. Match the dark lettering inside the disc
+    # relative to its brightness, even when the white is only 40/255.
+    disc = min(*image.getpixel((480, 140)), *image.getpixel((600, 270)))
+    return (disc > 15 and max(image.getpixel((454, 224))) < disc * .65
+            and max(image.getpixel((480, 80))) < 35 and max(image.getpixel((480, 430))) < 35)
+
+
 def running():
     rows = subprocess.check_output(["tasklist", "/fi", "IMAGENAME eq SporeApp.exe", "/fo", "csv", "/nh"])
     return b'"SporeApp.exe"' in rows
@@ -226,6 +234,7 @@ class Run:
         if self.log.exists():
             number = len(list(self.output.glob("session-*.log"))) + 1
             shutil.move(self.log, self.output / f"session-{number}.log")
+        (ATLAS / "core-ship.log").unlink(missing_ok=True)
         for attempt in range(2):
             self.launch()
             try:
@@ -302,12 +311,13 @@ class Run:
             im = self.shot()
             # Skip the two startup logos within the existing slot-load timeout.
             if all(max(im.getpixel(point)) < 20 for point in [(10, 10), (30, 500)]):
-                ea = min(im.getpixel((480, 140))) > 210 and min(im.getpixel((600, 270))) > 190
+                ea = ea_logo(im)
                 red, green, blue = im.getpixel((345, 250))
                 spore = (red < 40 and green > 65 and blue > green + 35
                          and min(im.getpixel((480, 270))) > 200)
                 if ea or spore:
                     if not checked_shortcuts:
+                        self.focus()
                         self.canvas.tap("ESC")
                     elif not focused_slot_load:
                         # The Spore logo also appears while a slot loads. Let this
@@ -398,6 +408,18 @@ class Run:
         assert len(rows) > 1000 and len({r.split()[0] for r in rows}) == len(rows)
         return set(rows)
 
+    def verify_ship(self, label):
+        # The probe records the campaign model before entering the core and
+        # the model actually submitted with Steve, once per invitation.
+        path = ATLAS / "core-ship.log"
+        def presented():
+            rows = path.read_text().splitlines() if path.is_file() else []
+            return rows if rows and rows[-1].startswith("draw ") else None
+        rows = wait("player ship and Steve drawn", presented, 20)
+        expected = next(row[4:] for row in reversed(rows) if row.startswith("ufo "))
+        self.shot().save(self.output / f"ship-{label}.png")
+        assert rows[-1][5:] == expected, f"Expected campaign UFO {expected}, got {rows[-1]}"
+
     def run(self):
         self.start()
         self.until("Space map", lambda s: s[0] == "map")
@@ -426,6 +448,7 @@ class Run:
                 self.click(945, 524)
             return False
         wait("stock encounter and first invitation", finish_movie, 320)
+        self.verify_ship("first")
         self.canvas.tap("3")
         self.until("decline", lambda s: s[3:5] == ["0", "0"])
         self.until("Steve awarded usable Staff of Life", lambda s: s[6] and int(s[6]) > 0)
@@ -461,6 +484,7 @@ class Run:
         self.space_ready()
         self.enter()
         self.until("repeat invitation inside core", lambda s: s[:5] == ["system", "1", "0", "1", "0"])
+        self.verify_ship("repeat")
         for _ in range(3):
             self.canvas.tap("ENTER")
         self.until("Universe stage", lambda s: s[4] == "1" and s[5] == home)

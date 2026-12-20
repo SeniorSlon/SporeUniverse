@@ -11,7 +11,17 @@ static void observeCore(const std::filesystem::path& dir,uint32_t mode){
         if(mode==kGGEMode && std::filesystem::exists(dir/"wheel-e2e.flag")){
             static std::string previousWheel;
             std::ostringstream wheel;
-            native_menu::writeWheelState(wheel);
+            // The wheel stays open behind Steve until the player accepts.
+            if(opening.beat()==OpeningBeat::Core && dialogue.visible){
+                wheel<<"steve ";
+                switch(dialogue.page){
+                case StevePage::Arrival:wheel<<"arrival";break;
+                case StevePage::Offer:wheel<<"offer";break;
+                case StevePage::Choice:wheel<<"choice";break;
+                case StevePage::Worlds:wheel<<"worlds";break;
+                case StevePage::Body:wheel<<"body";break;
+                }
+            }else native_menu::writeWheelState(wheel);
             const auto state=wheel.str();
             if(state!=previousWheel){
                 std::ofstream(dir/"wheel-state.log",std::ios::app)
@@ -26,6 +36,12 @@ static void observeCore(const std::filesystem::path& dir,uint32_t mode){
     auto* star=Simulator::GetActiveStarRecord();
     if(!home || !star)return;
     const auto context=Simulator::GetCurrentContext();
+    if(context==SpaceContext::Galaxy && !std::filesystem::exists(dir/"core-ship.log")){
+        if(auto* ship=Simulator::GetPlayerUFO()){
+            const auto key=ship->GetModelKey();
+            if(key.instanceID)std::ofstream(dir/"core-ship.log")<<"ufo "<<key.instanceID<<' '<<key.groupID<<'\n';
+        }
+    }
     const bool core=star->mType==Simulator::StarType::GalacticCore;
     const ResourceKey staffKey(id("genesisdevice"),0,0);
     auto* inventory=SimulatorSpaceGame.mpPlayerInventory.get();

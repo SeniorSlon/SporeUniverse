@@ -1984,17 +1984,19 @@ static void lifeSeed(Mesh& mesh,float time){
                   {.015f,.015f,.015f},{213,253,169},8,6);
     }
 }
-static bool drawCore(IDirect3DDevice9* d){
+static bool drawCore(IDirect3DDevice9* d,bool meeting){
     if(!galaxyArms)galaxyArms=loadGalaxyArms();
     if(!galaxyArms)return true;
     const V center{.05f,3.8f,.80f},right{4.8f,0,.53f},up{0,3.1f,1.65f};
     const V n{0,-1,0};
-    const DWORD tint=0xffffffff;
+    // Leave headroom for the additive violet haze behind the two models.
+    const DWORD tint=meeting?0xb0ffffff:0xffffffff;
     const Vertex quad[]={{center-right+up,n,tint,0,0},{center+right+up,n,tint,1,0},
                          {center-right-up,n,tint,0,1},{center+right-up,n,tint,1,1}};
     d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
-    d->SetTextureStageState(0,D3DTSS_ALPHAOP,D3DTOP_SELECTARG1);
+    d->SetTextureStageState(0,D3DTSS_ALPHAOP,D3DTOP_MODULATE);
     d->SetTextureStageState(0,D3DTSS_ALPHAARG1,D3DTA_TEXTURE);
+    d->SetTextureStageState(0,D3DTSS_ALPHAARG2,D3DTA_DIFFUSE);
     d->SetTexture(0,galaxyArms);
     d->SetTextureStageState(0,D3DTSS_COLORARG1,D3DTA_TEXTURE);
     const auto result=d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP,2,quad,sizeof(Vertex));
@@ -2221,25 +2223,15 @@ bool drawCoreWorld(IDirect3DDevice9* d,float time){
     static Mesh glow,stars;
     glow.vertices.clear();glow.indices.clear();
     stars.vertices.clear();stars.indices.clear();
-    const float arrival=smooth(1.7f,2.5f,time);
+    const float arrival=smooth(-.3f,.8f,time);
     const V center{0,2.f,.72f};
-    constexpr Color coreColors[]={{112,58,239},{136,176,247},{231,103,201}};
-    if(arrival<1.f)for(int arm=0;arm<28;++arm){
-        glow.grid(80,10,[&](float u,float v){
-            const float a=arm*tau/28.f-time*.50f+1.1f*u+.05f*std::sin(time*5.f+arm);
-            const float r=.09f+u*8.f;
-            const V p=center+V{std::cos(a)*r,6.f-8.f*u,std::sin(a)*r+(v-.5f)*.20f};
-            const float fade=std::sin(pi*v)*std::sin(pi*u)*(1.f-arrival);
-            glow.add(p,{0,-1,0},coreColors[arm%3]*fade);
-        });
-    }
     if(arrival>0.f)glow.grid(100,24,[&](float u,float v){
         const float x=24.f*(u-.5f);
         const float height=1.6f*(v-.5f);
         const float y=height+1.28f+.17f*std::sin(x*.85f+time*.32f);
         const float haze=std::sin(pi*u)*std::sin(pi*v)*std::exp(-1.6f*height*height);
         glow.add({x,7.5f,y},{0,-1,0},blend({42,21,105},{140,74,240},
-            .70f+.25f*std::cos(x*.85f+time*.3f))*(haze*arrival));
+            .70f+.25f*std::cos(x*.85f+time*.3f))*(.56f*haze*arrival));
     });
     for(int i=0;i<88;++i){
         const float a=i*2.3999632f-time*(.15f+.13f*std::sin(float(i)));
@@ -2477,7 +2469,7 @@ static bool drawMode(IDirect3DDevice9* d,const living::World& w,const D3DMATRIX&
     d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_ONE);d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_ONE);
     const Color haze[]={{78,181,224},{70,210,210},{183,119,94}};
     if(intro==0 || (course && course->galaxy) || flight || solar){
-        result=drawCore(d) && result;
+        result=drawCore(d,solar && solar->core) && result;
     }
     const int bodyCount=intro==0 || course || flight || solar?0:firstSeason?1:3;
     for(int i=0;i<bodyCount;i++){
@@ -2641,7 +2633,7 @@ Point solarApproachShip(float width,float height,float time,bool descent){
     const float pixelsPerUnit=projection._11*width*.5f/shipDepth;
     return {width*.5f+mix(-3.16f,-1.60f,travel)*pixelsPerUnit,
             height*.5f-(.56f+.10f*std::sin(time*.32f))*pixelsPerUnit,
-            .61f*pixelsPerUnit};
+            .82f*pixelsPerUnit};
 }
 bool drawSolarChart(IDirect3DDevice9* d,float width,float height,float time,unsigned choices){
     if(!choices)return false;

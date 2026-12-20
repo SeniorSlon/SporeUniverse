@@ -643,19 +643,13 @@ void activateStockButton(const IWindowPtr& button){
     button->SendMsg(activation);
 }
 }
-bool launchSpaceOnSelectedStar(){
+WheelStatus launchSpaceOnSelectedStar(){
     const auto button=wheelSpace;
-    if(!visible(button.get()) || !button->GetParent()){
-        setWheelStatus(WheelStatus::Unavailable);
-        return false;
-    }
-    if(!button->IsEnabled()){
-        setWheelStatus(WheelStatus::Locked);
-        return false;
-    }
-    setWheelStatus(WheelStatus::Starting);
-    activateStockButton(button);
-    return true;
+    const bool attached=visible(button.get()) && button->GetParent();
+    const auto status=launchStatus(attached,attached && button->IsEnabled());
+    setWheelStatus(status);
+    if(status==WheelStatus::Starting)activateStockButton(button);
+    return status;
 }
 namespace {
 // Panels and controls in Galactic Adventures' GGENewGameFlowUIv1-EP1.
@@ -1077,7 +1071,7 @@ bool acknowledgeStockSave(){
 }
 SolarReturnStep advanceSolarReturn(SolarReturnStep previous,bool saveCampaign){
     auto* root=mainWindow();
-    if(!root)return SolarReturnStep::None;
+    if(!root)return previous;
     const auto buttonAt=[root](uint32_t id)->IWindowPtr{
         IWindowPtr candidate=galleryRow(root,id);
         return candidate && candidate->IsEnabled() && object_cast<IButton>(candidate.get())?candidate:IWindowPtr{};
