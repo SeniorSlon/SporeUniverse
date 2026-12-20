@@ -141,7 +141,7 @@ extern std::wstring notice,lastNotice,regionalNotice;
 extern ULONGLONG noticeExpires;
 extern bool visible,open,playing,saveBlocked,separate,leaving;
 extern season_view::UniverseOverlay overlay;
-extern ULONGLONG historyDeadline;
+extern ULONGLONG historyDeadline,saveStarted;
 extern bool historyReady,historyClosePressed;
 extern bool openingUniverse;
 extern std::optional<uint32_t> checkedHome;

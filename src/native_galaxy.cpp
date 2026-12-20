@@ -234,7 +234,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         if(native_solar::universeQuitPending())return;
         leaving=false;
         overlay=season_view::UniverseOverlay::None;
-        notice=L"Выход прервался. Вселенная сохранена.";
+        notice=galaxy_stage::interruptedExitMessage(saveBlocked);
         trace("atlas-stage-exit-interrupted");
     }
     if(updateEditor(mode,pressed[VK_ESCAPE]))return;
@@ -258,6 +258,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         if(pressed[VK_ESCAPE] || (historyReady && pointerAction==UniverseAction::Toggle)){
             pointerAction=UniverseAction::None;
             closeHistory();
+            overlay=season_view::UniverseOverlay::Menu;
         }else if(native_menu::decorateHistory()){
             if(!historyReady)trace("atlas-native-history-open");
             historyReady=true;
@@ -266,7 +267,8 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         }else if(historyReady || GetTickCount64()>=historyDeadline){
             const bool failed=!historyReady;
             closeHistory();
-            if(failed)notice=L"Штатная история не открылась.";
+            if(failed)notice=L"Штатная история не открылась. Повторите позже.";
+            else overlay=season_view::UniverseOverlay::Menu;
         }else return;
     }
     // A hidden save confirmation pauses Spore's planets and effects while the simulation keeps running.
@@ -487,7 +489,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     if(viewingColony){
         if(const auto* colony=selectedWorld()){
             galaxy_surface::setCellPopulation(colony->ecosystem,colony->oceanFood);
-            const bool running=playing && overlay==season_view::UniverseOverlay::None;
+            const bool running=playing && !leaveAfterLift && overlay==season_view::UniverseOverlay::None;
             galaxy_surface::update(running?dt:0.f,input.deltaX,input.deltaY,input.wheel,colony->population.count);
         }
     }
@@ -534,11 +536,16 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         case EscapeAction::None:action=UniverseAction::None;break;
         }
     }
+    if(galaxy_stage::readyToWrite(saveStarted,GetTickCount64(),action==UniverseAction::Toggle,
+                                  landingTarget || leaveAfterLift || liftDeadline || surfaceToolPending())){
+        if(overlay==season_view::UniverseOverlay::Saving)action=UniverseAction::SaveCampaign;
+        if(overlay==season_view::UniverseOverlay::SavingExit)action=UniverseAction::LeaveStage;
+    }
     if(landingTarget || leaveAfterLift)action=UniverseAction::None;
     pointerAction=UniverseAction::None;
     perform(action);
     if(editor || leaving){visible=false;return;}
-    if(playing && overlay==season_view::UniverseOverlay::None && !surfaceToolPending()){
+    if(playing && !leaveAfterLift && overlay==season_view::UniverseOverlay::None && !surfaceToolPending()){
         elapsed+=dt;
         if(evolution::simulationDue(playing,elapsed)){
             elapsed-=evolution::generationSeconds;
@@ -548,7 +555,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         }
     }
     const bool settlementRefresh=action==UniverseAction::None && refreshNativeSettlement();
-    if(action!=UniverseAction::None || playing || overviewOpened || settlementRefresh)
+    if(action!=UniverseAction::None || playing || overviewOpened || settlementRefresh || handlingHistory || view.overlay!=overlay)
         refresh(viewingColony?SpaceContext::Planet:Simulator::GetCurrentContext());
 }
 void drawSettlementShipment(IDirect3DDevice9* device,App::cViewer& viewer,const World& world){
@@ -610,11 +617,16 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
     }
     if(leaving || openingUniverse){
         season_view::drawSolarHud(device,layout(size.x,size.y),leaving?L"Выход в главное меню":L"Вселенная",
-            leaving?L"Закрываем Вселенную…":L"Открываем обзор Вселенной…",L"",false,-1,true,
+            leaving?(saveBlocked?L"Выходим без записи…":L"Вселенная сохранена. Выходим…"):L"Открываем обзор Вселенной…",L"",false,-1,true,
             season_view::SolarShot::UniverseTransition);
         return;
     }
     if(!visible)return;
+    if(view.overlay!=season_view::UniverseOverlay::None){
+        const auto cursor=game_window::pointer();
+        view.hovered=season_view::universeHit(layout(size.x,size.y),{cursor.x,cursor.y},view);
+        view.pressed=pointerHeld;
+    }else view.hovered=view.pressed=UniverseAction::None;
     if(universeOpen){
         galaxy_universe::draw(device,universeCamera,galaxies,unsigned(universeSelection));
     }else if(previousContext==SpaceContext::Galaxy){

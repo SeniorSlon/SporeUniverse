@@ -1672,12 +1672,128 @@ constexpr UniverseButton microscopeButtons[]{
     {UniverseAction::Observe,{875,221,289,28},L"К поверхности"},
     {UniverseAction::EditObserved,{875,255,289,28},L"Редактировать"}
 };
-constexpr UniverseButton universeMenu[]{
-    {UniverseAction::Toggle,{456,217,288,36},L"Продолжить"},
-    {UniverseAction::History,{456,269,288,36},L"История"},
-    {UniverseAction::LeaveStage,{456,321,288,36},L"В главное меню"},
-    {UniverseAction::PlanetInventory,{456,373,288,36},L"Состав планеты"}
+std::array<UniverseButton,4> universeMenu(bool inventory){
+    return {{
+    {UniverseAction::Toggle,{443,213,314,44},L"Продолжить"},
+    {UniverseAction::History,{443,265,314,44},L"История"},
+    {UniverseAction::PlanetInventory,{443,317,314,44},L"Состав планеты"},
+    {UniverseAction::LeaveStage,{443,inventory?382:330,314,44},L"В главное меню"}
+    }};
+}
+constexpr UniverseButton resumeGame{UniverseAction::Toggle,{443,350,314,44},L"Продолжить"};
+constexpr UniverseButton cancelExit{UniverseAction::Toggle,{443,350,314,44},L"Отмена"};
+struct SaveDialog {
+    const wchar_t* heading;
+    const wchar_t* message;
+    UniverseButton primary;
+    const UniverseButton* secondary;
 };
+SaveDialog saveDialog(const UniverseView& view){
+    constexpr Rect row{443,298,314,44};
+    using Action=UniverseAction;
+    using Overlay=UniverseOverlay;
+    switch(view.overlay){
+    case Overlay::ConfirmExit:
+        if(view.readOnly)return {L"Запись отключена",L"Мир не удалось прочитать. Изменения будут потеряны.",
+            {Action::LeaveStage,row,L"Выйти без записи"},&cancelExit};
+        return {L"В главное меню",L"Сохранить Вселенную и выйти?",
+            {Action::LeaveStage,row,L"Сохранить и выйти"},&cancelExit};
+    case Overlay::Saving:case Overlay::SavingExit:
+        return {L"Сохраняем Вселенную…",L"Дождитесь окончания записи.",{},nullptr};
+    case Overlay::Saved:
+        return {L"Вселенная сохранена",L"Можно продолжить игру.",resumeGame,nullptr};
+    case Overlay::SaveFailed:case Overlay::ExitFailed:
+        return {L"Запись не удалась",view.saveError.c_str(),
+            {view.overlay==Overlay::ExitFailed?Action::LeaveStage:Action::SaveCampaign,row,
+             view.overlay==Overlay::ExitFailed?L"Повторить и выйти":L"Повторить запись"},&resumeGame};
+    default:return {};
+    }
+}
+// All contours stay inside the shared 1200 x 680 HUD canvas.
+void enamel(Canvas& c,Rect r,int radius,COLORREF rim,COLORREF light,COLORREF deep){
+    c.rounded(r,deep,rim,2*radius);
+    const auto brush=SelectObject(c.dc,GetStockObject(DC_BRUSH));
+    for(int y=2;y<r.h-2;++y){
+        const int dy=std::max(0,radius-std::min(y,r.h-1-y));
+        const int inset=radius+1-int(std::sqrt(float((radius-1)*(radius-1)-dy*dy)));
+        const float t=float(y)/r.h;
+        const float glow=t<.45f?1.f-t*1.85f:.06f+(t-.45f)*.85f;
+        const auto channel=[glow](int a,int b){return int(b+(a-b)*glow);};
+        SetDCBrushColor(c.dc,RGB(channel(GetRValue(light),GetRValue(deep)),
+            channel(GetGValue(light),GetGValue(deep)),channel(GetBValue(light),GetBValue(deep))));
+        PatBlt(c.dc,r.x+inset,r.y+y,r.w-2*inset,1,PATCOPY);
+    }
+    SelectObject(c.dc,brush);
+}
+void pauseChoice(Canvas& c,const UniverseView& view,const UniverseButton& choice,bool primary){
+    using Action=UniverseAction;
+    const auto action=choice.action;
+    const bool hot=view.hovered==action;
+    auto r=choice.bounds;
+    if(hot && view.pressed==action)r.y+=2;
+    const bool bright=hot || primary;
+    const auto edge=hot?gold:bright?RGB(146,241,255):RGB(103,163,197);
+    enamel(c,{r.x-2,r.y-2,r.w+4,r.h+5},24,RGB(5,19,35),RGB(117,174,199),RGB(8,29,53));
+    enamel(c,r,22,edge,bright?RGB(71,220,236):RGB(56,110,149),bright?RGB(3,99,119):RGB(6,32,61));
+    const int x=r.x+24,y=r.y+22;
+    enamel(c,{x-18,y-18,36,36},18,edge,RGB(39,104,153),RGB(4,22,45));
+    const auto color=hot?gold:ink;
+    if(action==Action::History){
+        c.rounded({x-10,y-10,21,21},RGB(13,45,76),color,21);
+        c.path({{x,y-6},{x,y},{x+5,y+3}},2,color);
+    }else if(action==Action::PlanetInventory){
+        c.rounded({x-8,y-8,17,17},RGB(74,172,170),color,17);
+        c.path({{x-10,y},{x-13,y+5},{x-8,y+6},{x+11,y-2},{x+12,y-5},{x+9,y-5}},2,color);
+    }else if(action==Action::LeaveStage && view.overlay==UniverseOverlay::Menu){
+        c.path({{x+1,y-9},{x-8,y-9},{x-8,y+9},{x+1,y+9}},3,coral);
+        c.path({{x-2,y},{x+10,y}},3,coral);
+        c.path({{x+5,y-5},{x+10,y},{x+5,y+5}},3,coral);
+    }else if(action==Action::Toggle){
+        if(view.overlay==UniverseOverlay::ConfirmExit){
+            c.path({{x-6,y-6},{x+6,y+6}},3,coral);
+            c.path({{x+6,y-6},{x-6,y+6}},3,coral);
+        }else c.shape({{x-5,y-9},{x+9,y},{x-5,y+9}},RGB(159,249,89),color);
+    }else if(view.overlay==UniverseOverlay::ExitFailed || view.overlay==UniverseOverlay::SaveFailed){
+        c.path({{x+8,y+2},{x+5,y+7},{x-3,y+8},{x-8,y+3},{x-7,y-5},{x,y-9},{x+7,y-5}},3,gold);
+        c.shape({{x+8,y-10},{x+9,y-1},{x,y-2}},gold,gold);
+    }else{
+        c.path({{x-8,y},{x-2,y+6},{x+9,y-7}},4,view.readOnly?coral:RGB(155,251,117));
+    }
+    c.label({r.x+44,r.y+10,r.w-70,26},choice.text,2,color,false,true);
+}
+void drawPauseWindow(Canvas& c,const UniverseView& view,const SaveDialog& dialog){
+    using Overlay=UniverseOverlay;
+    const bool menu=view.overlay==Overlay::Menu;
+    const bool inventory=view.enabled[size_t(UniverseAction::PlanetInventory)];
+    const bool failed=view.overlay==Overlay::SaveFailed || view.overlay==Overlay::ExitFailed || view.readOnly;
+    const int bottom=menu?(inventory?451:399):dialog.primary.text?420:294;
+    c.rounded({395,128,410,bottom-120},RGB(3,11,25),RGB(3,11,25),80);
+    enamel(c,{395,124,410,bottom-124},40,RGB(180,226,255),RGB(71,130,167),RGB(4,23,49));
+    enamel(c,{401,130,398,bottom-136},35,RGB(16,45,76),RGB(34,82,119),RGB(6,28,52));
+    const auto rim=failed?coral:RGB(158,225,255);
+    enamel(c,{557,72,86,86},43,rim,RGB(116,183,224),RGB(7,29,51));
+    enamel(c,{563,78,74,74},37,RGB(3,18,39),RGB(65,125,172),RGB(4,14,30));
+    enamel(c,{568,83,64,64},32,rim,RGB(64,153,210),RGB(5,34,74));
+    if(menu){
+        for(int x:{590,604})c.rounded({x,103,7,25},ink,pale,6);
+    }else if(failed)c.label({580,92,40,44},L"!",4,coral,false,true);
+    else if(view.overlay==Overlay::Saved)c.path({{585,114},{596,125},{616,103}},6,RGB(132,246,200));
+    else{
+        c.rounded({586,101,29,29},ink,pale,5);
+        c.rounded({593,101,15,10},panel,panel,2);
+        c.rounded({591,117,19,12},RGB(33,107,143),panel,3);
+    }
+    c.label({410,163,380,36},menu?L"Вселенная":dialog.heading,3,ink,false,true);
+    if(menu){
+        for(const auto& choice:universeMenu(inventory))
+            if(choice.action!=UniverseAction::PlanetInventory || inventory)
+                pauseChoice(c,view,choice,choice.action==UniverseAction::Toggle);
+    }else{
+        c.label({447,215,306,80},dialog.message,2,failed?gold:ink,true,true);
+        if(dialog.primary.text)pauseChoice(c,view,dialog.primary,!view.readOnly);
+        if(dialog.secondary)pauseChoice(c,view,*dialog.secondary,view.readOnly);
+    }
+}
 constexpr UniverseButton busterMenu[]{
     {UniverseAction::ConfirmBuster,{456,263,288,36},L"Уничтожить планету"},
     {UniverseAction::Toggle,{456,315,288,36},L"Отмена"}
@@ -1736,9 +1852,17 @@ void universeOverlayButton(Canvas& canvas,const UniverseButton& button){
 UniverseAction universeHit(const Orbit& orbit,ScreenPoint pointer,const UniverseView& view){
     if(view.staffPending)return UniverseAction::Panel;
     const auto point=Layout(orbit).local(pointer);
+    if(const auto dialog=saveDialog(view);dialog.heading){
+        if(dialog.primary.text && dialog.primary.bounds.contains(point))return dialog.primary.action;
+        if(dialog.secondary && dialog.secondary->bounds.contains(point))return dialog.secondary->action;
+        return UniverseAction::Panel;
+    }
     if(view.overlay==UniverseOverlay::Menu){
-        for(const auto& button:universeMenu)if(button.bounds.contains(point))
-            return button.action!=UniverseAction::PlanetInventory || view.enabled[size_t(button.action)]?button.action:UniverseAction::Panel;
+        const bool inventory=view.enabled[size_t(UniverseAction::PlanetInventory)];
+        for(const auto& button:universeMenu(inventory)){
+            if(button.action==UniverseAction::PlanetInventory && !inventory)continue;
+            if(button.bounds.contains(point))return button.action;
+        }
         return UniverseAction::Panel;
     }
     if(view.overlay==UniverseOverlay::ConfirmBuster){
@@ -1787,6 +1911,9 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
         view.wildlifeCensus+L"\n"+view.outcome+L"\n"+view.milestone+L"\n"+view.scale+L"\n"+view.observe+L"\n"+view.section+L"\n"+view.freeCamera+L"\n"+view.details+
         L"\n"+view.sceneEvent+L"\n"+view.deathReport+L"\n"+view.cargo+L"\n"+view.communityStocks[0]+L"\n"+
         view.communityStocks[1]+L"\n"+std::to_wstring(view.cargoStep)+L"\n"+view.actionStatus;
+    signature+=wchar_t(1+int(view.hovered));
+    signature+=wchar_t(1+int(view.pressed));
+    signature+=view.saveError+(view.readOnly?L"1":L"0");
     for(bool enabled:view.enabled)signature+=enabled?L'1':L'0';
     signature+=view.playing?L'1':L'0';
     signature+=view.open?L'1':L'0';
@@ -1825,12 +1952,8 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
             if(filled)native(*canvas,{track.x,track.y,filled,track.h},blueStrip);
             const auto percent=std::to_wstring(progress)+L"%";
             canvas->label({1116,144,48,20},percent.c_str(),0,pale,false,true);
-        }else if(view.overlay==UniverseOverlay::Menu){
-            const bool inventory=view.enabled[size_t(UniverseAction::PlanetInventory)];
-            workshopPanel(*canvas,{417,144,366,inventory?290:245});
-            canvas->label({440,170,320,35},L"Вселенная",2,ink,false,true);
-            for(const auto& button:universeMenu)
-                if(button.action!=UniverseAction::PlanetInventory || inventory)universeOverlayButton(*canvas,button);
+        }else if(const auto dialog=saveDialog(view);dialog.heading || view.overlay==UniverseOverlay::Menu){
+            drawPauseWindow(*canvas,view,dialog);
         }else if(view.overlay==UniverseOverlay::ConfirmBuster){
             workshopPanel(*canvas,{417,144,366,245});
             canvas->label({440,166,320,28},view.title.c_str(),2,ink,false,true);

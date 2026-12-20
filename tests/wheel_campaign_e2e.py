@@ -187,9 +187,24 @@ class WheelRun(Run):
         self.click(870, 471)
         self.until_step("write Atlas checkpoint",
                         lambda: "atlas-manual-save" in self.atlas_events()[before_save:])
-        self.click(873, 32)
-        time.sleep(.6)
-        self.click(480, 268)
+        checkpoint_file = ATLAS / f"galaxy-stage-{home}.sav"
+        original = checkpoint_file.read_bytes()
+        self.confirm_atlas_exit(cancel=True)
+        assert "atlas-stage-exit-saved" not in self.atlas_events()[before_save:]
+        # The isolated slot must survive a failure to open its temporary file.
+        temporary = checkpoint_file.with_suffix(".sav.tmp")
+        temporary.mkdir()
+        try:
+            self.click(1093, 592, atlas_hud=True)
+            self.until_step("report failed write", lambda: "atlas-save-failed" in self.atlas_events()[before_save:])
+            assert checkpoint_file.read_bytes() == original
+            assert self.atlas_events()[before_save:].count("atlas-manual-save") == 1
+            self.canvas.image().save(self.output / "write-error.png")
+        finally:
+            temporary.rmdir()
+        self.click(600, 320, atlas_hud=True)
+        self.until_step("repeat manual save", lambda: self.atlas_events()[before_save:].count("atlas-manual-save") == 2)
+        self.confirm_atlas_exit()
         self.until_step("return through the native save flow",
                         lambda: trace.exists() and "native-return-complete" in trace.read_text(), 60)
         after = self.saves("*.spo")

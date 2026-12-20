@@ -52,6 +52,15 @@ int main(){
     assert(readCampaignSchema("GALAXY7abc")==CampaignSchema::Invalid);
     assert(readCampaignSchema("GALAXY"+std::to_string(unsigned(galaxy_stage::currentCampaignSchema)+1))==CampaignSchema::Invalid);
     using galaxy_stage::EscapeAction;
+    struct SaveFrame { uint64_t now; bool cancelled,busy,expected; };
+    const SaveFrame frames[]={
+        {99,false,false,false}, {399,false,false,false}, {400,true,false,false},
+        {400,false,true,false}, {400,false,false,true}, {401,false,false,true}
+    };
+    for(const auto& frame:frames)
+        assert(galaxy_stage::readyToWrite(100,frame.now,frame.cancelled,frame.busy)==frame.expected);
+    assert(std::wstring(galaxy_stage::interruptedExitMessage(true))==L"Выход прервался. Запись отключена.");
+    assert(std::wstring(galaxy_stage::interruptedExitMessage(false))==L"Выход прервался. Вселенная сохранена.");
     assert(galaxy_stage::escapeAction(false,true,true)==EscapeAction::CloseMenu);
     assert(galaxy_stage::escapeAction(false,false,true)==EscapeAction::OpenMenu);
     assert(galaxy_stage::escapeAction(false,false,false)==EscapeAction::Back);

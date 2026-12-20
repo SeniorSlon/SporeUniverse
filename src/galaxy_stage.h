@@ -96,6 +96,14 @@ private:
     float travel=2.f;
 };
 enum class View { System, Surface, Galaxy };
+// Allow a visible progress frame even when several updates precede rendering.
+constexpr bool readyToWrite(uint64_t started,uint64_t now,bool cancelled,bool busy){
+    constexpr uint64_t presentationMs=300;
+    return !cancelled && !busy && now>=started && now-started>=presentationMs;
+}
+constexpr const wchar_t* interruptedExitMessage(bool readOnly){
+    return readOnly?L"Выход прервался. Запись отключена.":L"Выход прервался. Вселенная сохранена.";
+}
 enum class EscapeAction { None, OpenMenu, CloseMenu, Back };
 constexpr EscapeAction escapeAction(bool busy,bool overlayOpen,bool universe){
     if(busy)return EscapeAction::None;

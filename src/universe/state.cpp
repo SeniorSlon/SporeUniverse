@@ -41,7 +41,7 @@ std::wstring notice,lastNotice,regionalNotice;
 ULONGLONG noticeExpires=0;
 bool visible=false,open=false,playing=false,saveBlocked=false,separate=false,leaving=false;
 season_view::UniverseOverlay overlay=season_view::UniverseOverlay::None;
-ULONGLONG historyDeadline=0;
+ULONGLONG historyDeadline=0,saveStarted=0;
 bool historyReady=false,historyClosePressed=false;
 bool openingUniverse=false;
 std::optional<uint32_t> checkedHome;
