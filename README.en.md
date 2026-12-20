@@ -78,6 +78,10 @@ On the **Вселенная** (Universe) map, click the disk icon at the top rig
 
 A blue marker follows the object under the pointer. Click to select it. The gold marker and the name at the top left show your selection. Press **Enter** or use the Open button at the bottom. The other controls show a summary and let you create a galaxy. To go back, click **Назад** (Back) next to Pause or the medallion to the left of the name.
 
+![Universe map with a selected galaxy and controls to open a galaxy, create one or view the summary](assets/design/map/universe-1280.png)
+
+*Map interface preview on a test background.*
+
 **Известные космические расы** (Known spacefaring species) counts distinct species at the Space stage on surveyed worlds in the campaign. A species with several colonies counts once. Use **Ⅱ** to pause time and **▶** to resume. The gear opens the menu.
 
 If the game says there is no room for a galaxy at the edge of the map, move the map toward the center and try again. You can still save your campaign.
