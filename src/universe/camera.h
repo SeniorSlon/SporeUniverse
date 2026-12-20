@@ -12,7 +12,7 @@ std::optional<NativeSubject> pickNativeCreature(float x,float y);
 bool startWildlife(bool settlement=false,const ResourceKey& speciesKey={});
 void updateWildlife(const game_window::PointerInput& input,float dt);
 void restoreOrbitCamera();
-void setOrbitCamera();
+bool setOrbitCamera();
 std::optional<uint32_t> pickPlanet(float x,float y);
 void trace(const char* event);
 void stopPopulationView();

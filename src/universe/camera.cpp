@@ -5,7 +5,7 @@ static float previousWildlifeNear=0.f;
 static Math::Vector3 wildlifeFocus{};
 static float wildlifeYaw=.7f,wildlifePitch=.64f,wildlifeDistance=26.f;
 static uint32_t previousWildlifeCamera=0;
-static uint32_t previousOrbitCamera=0;
+static std::optional<uint32_t> previousOrbitCamera;
 static bool wasVisible=false;
 static IModelWorldPtr shipModels;
 static ModelPtr hiddenShip;
@@ -254,8 +254,7 @@ bool startWildlife(bool settlement,const ResourceKey& speciesKey){
         previousWildlifeCamera=camera->GetActiveCameraID();
         previousWildlifeNear=viewer->GetNearPlane();
     }
-    camera->SetActiveCameraByID(wildlifeCamera);
-    if(camera->GetActiveCameraID()==wildlifeCamera)return true;
+    if(spore_sdk::activateObserver<WildlifeObserver>(camera,wildlifeCamera,u"Galaxy Wildlife Observer"))return true;
     stopWildlife();
     return false;
 }
@@ -280,16 +279,18 @@ void updateWildlife(const game_window::PointerInput& input,float dt){
 }
 void restoreOrbitCamera(){
     auto* manager=GameModeManager.GetCameraManager();
-    if(manager && manager->GetActiveCameraID()==orbitCamera && previousOrbitCamera)
-        manager->SetActiveCameraByID(previousOrbitCamera);
-    previousOrbitCamera=0;
+    if(previousOrbitCamera && manager && manager->GetActiveCameraID()==orbitCamera &&
+       !spore_sdk::activateCamera(*manager,*previousOrbitCamera))trace("atlas-orbit-restore-unavailable");
+    previousOrbitCamera.reset();
 }
-void setOrbitCamera(){
+bool setOrbitCamera(){
     auto* manager=GameModeManager.GetCameraManager();
-    if(manager && manager->GetActiveCameraID()!=orbitCamera){
-        previousOrbitCamera=manager->GetActiveCameraID();
-        manager->SetActiveCameraByID(orbitCamera);
-    }
+    if(!manager)return false;
+    const auto current=manager->GetActiveCameraID();
+    if(current==orbitCamera)return true;
+    if(!spore_sdk::activateObserver<OrbitObserver>(manager,orbitCamera,u"Galaxy System Observer"))return false;
+    previousOrbitCamera=current;
+    return true;
 }
 void restoreUfo(){
     if(hiddenShip && shipModels && wasVisible){
@@ -364,7 +365,7 @@ bool beginSurfaceFlight(){
     galaxy_surface::releaseCamera();
     surfaceFlight=SurfaceFlight{eye,up,forward.Normalized(),pitch,
         25.f,map->mPlanetRadius,viewer->GetNearPlane(),manager->GetActiveCameraID()};
-    if(manager->SetActiveCameraByID(freeCamera))return true;
+    if(spore_sdk::activateObserver<SurfaceObserver>(manager,freeCamera,u"Galaxy Surface Free Camera"))return true;
     surfaceFlight.reset();
     return false;
 }
@@ -394,7 +395,7 @@ bool updatePlanetOverview(const game_window::PointerInput& input,bool fromLandin
         const Math::Vector3 pole=std::abs(radial.z)>.98f?Math::Vector3{0,1,0}:Math::Vector3{0,0,1};
         planetOverview=PlanetOverview{radial,(pole-radial*pole.Dot(radial)).Normalized(),radius,
             std::clamp(eye.Length(),radius*2.15f,radius*4.5f),viewer->GetNearPlane(),manager->GetActiveCameraID()};
-        if(!manager->SetActiveCameraByID(overviewCamera)){planetOverview.reset();return false;}
+        if(!spore_sdk::activateObserver<PlanetObserver>(manager,overviewCamera,u"Galaxy Planet Overview")){planetOverview.reset();return false;}
         trace("atlas-planet-overview-started");
     }
     auto& overview=*planetOverview;

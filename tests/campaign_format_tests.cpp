@@ -1,10 +1,47 @@
 #include "../src/universe/campaign_format.h"
+#include "../src/sdk/star_grid.h"
+#include <Spore/Simulator/StarID.h>
 #include <sstream>
 #include <iostream>
 
 using namespace native_galaxy::detail;
 
 namespace {
+bool checkTerraformReload(){
+    const Simulator::StarID star(4,42);
+    const auto planet=Simulator::PlanetID(star,7).internalValue;
+    if(spore_sdk::planetIndex(planet)!=7 || Simulator::PlanetID(planet).GetStarID()!=star)return false;
+    std::map<uint32_t,World> worlds;
+    auto& world=worlds[planet];
+    world.galaxy=17;
+    world.lineage.founder=planet;
+    world.name=L"Segeld";
+    world.staffOfLife=true;
+    world.climate={.625f,.75f};
+    world.water=.375f;
+    auto& design=world.design.emplace();
+    design.name=world.name;
+    design.orbit=.875f;
+    design.terrain=planet_design::Terrain::Archipelago;
+    design.brushes.push_back({0.f,1.f,0.f,.125f,.75f,planet_design::Tool::Lower});
+
+    // A missing score must leave the last valid climate intact across a save.
+    if(galaxy_stage::applyTerraformStep(world.climate.temperature,true,world.staffOfLife,
+        []() -> std::optional<bool>{return std::nullopt;}))return false;
+    std::ostringstream saved;
+    writeCampaign(saved,worlds,{},{{17,L"Home"}});
+    std::istringstream input(saved.str());
+    std::map<uint32_t,World> restored;
+    std::set<std::pair<uint32_t,uint32_t>> contacts;
+    std::vector<Galaxy> galaxies;
+    if(!saved || !readCampaign(input,restored,contacts,galaxies) || !restored.count(planet))return false;
+    const auto& loaded=restored.at(planet);
+    return loaded.staffOfLife && loaded.climate.temperature==.625f && loaded.climate.atmosphere==.75f &&
+        loaded.water==.375f && loaded.design && loaded.design->orbit==design.orbit &&
+        loaded.design->terrain==design.terrain && loaded.design->brushes.size()==1 &&
+        loaded.design->brushes.front().tool==planet_design::Tool::Lower;
+}
+
 bool checkSectorBounds(){
     std::vector<Galaxy> galaxies{{17,L"East",{10001,10001}},{18,L"West",{-10001,-10001}}};
     std::ostringstream current;
@@ -58,6 +95,10 @@ bool checkMigration(const std::string& archive,uint32_t planet,uint32_t founder,
 }
 }
 int main(){
+    if(!checkTerraformReload()){
+        std::cerr<<"Cancelled terraforming must preserve climate, staff, terrain and orbit on reload\n";
+        return 1;
+    }
     if(!checkSectorBounds()){
         std::cerr<<"Campaign must round-trip edge sectors and reject out-of-range sectors before writing\n";
         return 1;

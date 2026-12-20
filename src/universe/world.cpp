@@ -179,9 +179,11 @@ std::wstring assetName(const ResourceKey& key,const wchar_t* unnamed){
 ResourceKey creatureKey(ResourceKey key){
     if(!key.instanceID)return {};
     key.typeID=TypeIDs::crt;
-    if(ResourceManager.GetResource(key))return key;
+    auto* resources=Resource::IResourceManager::Get();
+    if(!resources)return {};
+    if(resources->GetResource(key))return key;
     const auto model=key.WithType(TypeIDs::bem);
-    return key.groupID==GroupIDs::CreatureModels && ResourceManager.GetResource(model)?key:ResourceKey{};
+    return key.groupID==GroupIDs::CreatureModels && resources->GetResource(model)?key:ResourceKey{};
 }
 const wchar_t* dietLabel(const ResourceKey& key){
     auto* species=Editors::cSpeciesManager::Get();

@@ -8,10 +8,11 @@
 #include <algorithm>
 #include <vector>
 using Microsoft::WRL::ComPtr;
-namespace Resource { auto_STATIC_METHOD_(IResourceManager, IResourceManager*, Get); }
 
 static IDirect3DTexture9* loadPng(IDirect3DDevice9* device,const ResourceKey& key,UINT maximumEdge=2048) {
-    auto db = ResourceManager.FindRecord(key);
+    auto* resources=Resource::IResourceManager::Get();
+    if(!device || !resources)return nullptr;
+    auto db=resources->FindRecord(key);
     Resource::IRecord* record=nullptr;
     if (!db || !db->OpenRecord(key, &record) || !record) return nullptr;
     struct Close { Resource::Database* db; Resource::IRecord* rec; ~Close(){db->CloseRecord(rec);} } close{db,record};

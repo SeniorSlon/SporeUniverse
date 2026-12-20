@@ -257,16 +257,25 @@ void refresh(SpaceContext context){
     allow(UniverseAction::Terraform,canTerraform);
     allow(UniverseAction::FreeCamera,borrowedSurface && surface && !terraforming && !liftDeadline);
     view.freeCamera=surfaceFlight?L"Обзор планеты":L"Свободная камера";
-    allow(UniverseAction::StaffOfLife,canTerraform && terraforming);
+    const auto calculate=(terraforming || (world && world->staffOfLife))?spore_sdk::nativeTScore():nullptr;
+    auto* terra=canTerraform && terraforming?Simulator::cTerraformingManager::Get():nullptr;
+    // An existing T3 habitat needs no climate conversion.
+    const bool staffAvailable=terra && (calculate || terra->GetTScore(record)>=staffTScore);
+    allow(UniverseAction::StaffOfLife,staffAvailable);
     allow(UniverseAction::PlanetBuster,canTerraform && terraforming);
     allow(UniverseAction::NewPlanet,context==SpaceContext::SolarSystem && !viewingColony && !saveBlocked && !liftDeadline);
     if(terraforming){
         const auto percent=[](float value){return std::to_wstring(int(std::lround(value*100.f)))+L"%";};
         view.terrain={L"Температура  "+percent(world->climate.temperature),
             L"Атмосфера  "+percent(world->climate.atmosphere),L"Вода  "+percent(world->water)};
-        allow(UniverseAction::Cool,world->climate.temperature>0.f);allow(UniverseAction::Warm,world->climate.temperature<1.f);
-        allow(UniverseAction::ThinAir,world->climate.atmosphere>0.f);allow(UniverseAction::ThickenAir,world->climate.atmosphere<1.f);
-        allow(UniverseAction::Drain,world->water>0.f);allow(UniverseAction::AddWater,world->water<1.f);
+        const bool canScore=!world->staffOfLife || calculate;
+        const bool canAdjust=canScore || world->water<=0.f;
+        allow(UniverseAction::Cool,canAdjust && world->climate.temperature>0.f);
+        allow(UniverseAction::Warm,canAdjust && world->climate.temperature<1.f);
+        allow(UniverseAction::ThinAir,canAdjust && world->climate.atmosphere>0.f);
+        allow(UniverseAction::ThickenAir,canAdjust && world->climate.atmosphere<1.f);
+        allow(UniverseAction::Drain,world->water>0.f && (canScore || galaxy_stage::terraformStep(world->water,false)<=0.f));
+        allow(UniverseAction::AddWater,canScore && world->water<1.f);
     }
     allow(UniverseAction::Observe,map || (!surface && landable));
     view.observe=universeOpen?L"Назад к звёздам":map?L"Во Вселенную":landable?L"К поверхности":L"";
@@ -439,8 +448,10 @@ void refresh(SpaceContext context){
         const bool resident=observedResident && surface && borrowedSurface && nativeCreature(*observedResident);
         allow(UniverseAction::EditObserved,editableObservedBranch() || resident);
     }
-    if(world && world->staffOfLife &&
-       galaxy_planet_native::terrascore(world->climate.atmosphere,world->climate.temperature)>=staffTScore)
+    if(!calculate && ((terraforming && !staffAvailable) || (world && world->staffOfLife)))
+        view.location=L"T-уровень недоступен · "+view.location;
+    else if(world && world->staffOfLife &&
+            spore_sdk::tScore(world->climate.atmosphere,world->climate.temperature,calculate)>=staffTScore)
         view.location+=L" · T3";
     const auto now=GetTickCount64();
     if(lastNotice!=notice){
@@ -455,8 +466,11 @@ void refresh(SpaceContext context){
         else if(surface && borrowedSurface && !liftDeadline)view.milestone=notice;
         else if(!liftDeadline)view.outcome=notice;
     }
-    if(terraforming && record && !surface && notice.empty())
-        view.milestone=L"Посох Жизни применится после посадки. Уничтожение — с орбиты.";
+    if(terraforming && record && notice.empty()){
+        if(!terra)view.milestone=L"Посох Жизни пока недоступен. Повторите после загрузки планеты.";
+        else if(!staffAvailable)view.milestone=L"Для Посоха Жизни нужен расчёт T-уровня. Проверьте версию Spore.";
+        else if(!surface)view.milestone=L"Посох Жизни применится после посадки. Уничтожение — с орбиты.";
+    }
     if(overlay==season_view::UniverseOverlay::PlanetInventory && record && inventoryWorld==record->mKey.internalValue){
         constexpr auto pageSize=season_view::planetInventoryPageSize;
         const size_t pages=std::max(size_t(1),(planetInventory.size()+pageSize-1)/pageSize);

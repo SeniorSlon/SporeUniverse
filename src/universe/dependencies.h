@@ -6,6 +6,7 @@
 #include "../galaxy_ecology.h"
 #include "../galaxy_planet_design.h"
 #include "../galaxy_planet_native.h"
+#include "../sdk/terraforming.h"
 #include "../galaxy_planet_preview.h"
 #include "../galaxy_camera.h"
 #include "../galaxy_evolution.h"

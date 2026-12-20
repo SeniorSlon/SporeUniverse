@@ -212,10 +212,16 @@ void perform(UniverseAction action){
         }
         beforeIntroduction=*world;
         const bool raise=action==UniverseAction::Warm || action==UniverseAction::ThickenAir || action==UniverseAction::AddWater;
-        *score=galaxy_stage::terraformStep(*score,raise);
-        if(world->water<=0.f ||
-           galaxy_planet_native::terrascore(world->climate.atmosphere,world->climate.temperature)<staffTScore)
-            world->staffOfLife=false;
+        const auto suitable=[&]() -> std::optional<bool>{
+            if(world->water<=0.f)return false;
+            const auto level=spore_sdk::tScore(world->climate.atmosphere,world->climate.temperature);
+            if(!level)return std::nullopt;
+            return *level>=staffTScore;
+        };
+        if(!galaxy_stage::applyTerraformStep(*score,raise,world->staffOfLife,suitable)){
+            notice=L"Изменение отменено. Расчёт T-уровня недоступен. Проверьте совместимость версии Spore.";
+            return;
+        }
         addJournal(*world,L"Изменена среда · температура "+
             std::to_wstring(int(std::lround(world->climate.temperature*100)))+L"% · воздух "+
             std::to_wstring(int(std::lround(world->climate.atmosphere*100)))+L"% · вода "+

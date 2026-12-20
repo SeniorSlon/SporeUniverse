@@ -173,6 +173,20 @@ constexpr float terraformStep(float score,bool raise){
     constexpr float step=.10f;
     return std::clamp(score+(raise?step:-step),0.f,1.f);
 }
+// Evaluate the proposed climate before the caller writes a journal entry or saves.
+template<class Evaluate>
+bool applyTerraformStep(float& value,bool raise,bool& staffOfLife,Evaluate evaluate){
+    const float previous=value;
+    value=terraformStep(value,raise);
+    if(!staffOfLife)return true;
+    const std::optional<bool> suitable=evaluate();
+    if(!suitable.has_value()){
+        value=previous;
+        return false;
+    }
+    staffOfLife=*suitable;
+    return true;
+}
 inline float wildlifeZoom(float distance,float wheel){
     return std::clamp(distance*std::pow(.84f,wheel),9.f,72.f);
 }

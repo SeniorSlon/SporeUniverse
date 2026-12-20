@@ -2,6 +2,8 @@
 #include "world.h"
 #include "wildlife.h"
 #include "surface_tools.h"
+#include "planet_visit.h"
+#include "../sdk/citizens.h"
 #include "navigation.h"
 #include "hud.h"
 #include "persistence.h"
@@ -14,15 +16,6 @@ size_t occupiedSlots(const eastl::vector<ResourceKey>& slots){
 bool staffHabitatReady(const cPlanetRecord& record,Simulator::cTerraformingManager& terra){
     return terra.GetTScore(&record)>=staffTScore && occupiedSlots(record.mPlantSpecies)>=staffFoodWebSlots &&
         occupiedSlots(record.mAnimalSpecies)>=staffFoodWebSlots;
-}
-void completeFoodWeb(eastl::vector<ResourceKey>& slots,const eastl::vector<ResourceKey>& defaults){
-    if(slots.size()<staffFoodWebSlots)slots.resize(staffFoodWebSlots);
-    for(const auto& key:defaults){
-        if(!key.instanceID || eastl::find(slots.begin(),slots.end(),key)!=slots.end())continue;
-        const auto vacancy=eastl::find_if(slots.begin(),slots.end(),[](const auto& slot){return !slot.instanceID;});
-        if(vacancy==slots.end())break;
-        *vacancy=key;
-    }
 }
 void rememberStaffSpecies(const cPlanetRecord& record,World& world){
     if(!world.plantStocks && record.mPlantSpecies.size()<=nativeSpeciesCapacity)
@@ -62,16 +55,26 @@ void updateStaffSurfaceMaterial(const cPlanetRecord& record,float previousWater)
     if(auto* model=Simulator::cPlanetModel::Get();model && model->mpSphere)
         model->mpSphere->PrepareShaderData();
 }
-bool restoreStaffHabitat(cPlanetRecord& record,World& world){
+bool restoreStaffHabitat(cPlanetRecord& record,World& world,std::wstring* failure,StaffRestore mode){
     auto* terra=Simulator::cTerraformingManager::Get();
-    auto* stars=Simulator::cStarManager::Get();
-    if(!terra || !stars)return false;
+    if(!terra){
+        if(failure)*failure=L"Посох Жизни недоступен. Повторите после загрузки планеты.";
+        return false;
+    }
     auto before=captureStaffRecord(record);
     auto prepared=before;
     constexpr float temperate=.5f;
     prepared.water=world.staffOfLife?world.water:std::max(temperate,nativeScore(record.mWaterScore));
     if(terra->GetTScore(&record)<staffTScore){
-        if(galaxy_planet_native::terrascore(temperate,temperate)<staffTScore)return false;
+        const auto level=spore_sdk::tScore(temperate,temperate);
+        if(!level){
+            if(failure)*failure=L"Расчёт T-уровня недоступен. Проверьте версию Spore.";
+            return false;
+        }
+        if(*level<staffTScore){
+            if(failure)*failure=L"Климат не подходит для T3. Проверьте температуру и атмосферу.";
+            return false;
+        }
         prepared.temperature=prepared.atmosphere=temperate;
     }
     prepared.type=Simulator::PlanetType::T3;
@@ -80,31 +83,47 @@ bool restoreStaffHabitat(cPlanetRecord& record,World& world){
     }
     if(!world.faunaRoster.empty())
         prepared.animals.assign(world.faunaRoster.data(),world.faunaRoster.data()+world.faunaRoster.size());
-    // The launcher does not export these two StarManager bindings from this SDK revision.
-    constexpr uintptr_t imageBase=0x400000;
-    using Slots=eastl::vector<ResourceKey>;
-    if(occupiedSlots(prepared.plants)<staffFoodWebSlots){
-        const auto pickFlora=baseAddress+ModAPI::ChooseAddress(0xBABFF0,0xBAD210)-imageBase;
-        Slots available;
-        CALL(pickFlora,void,Args(Simulator::cStarManager*,const ResourceKey&,Slots&),
-            Args(stars,record.GetTerrainScriptSource(),available));
-        completeFoodWeb(prepared.plants,available);
+    const bool needPlants=occupiedSlots(prepared.plants)<staffFoodWebSlots;
+    const bool needAnimals=occupiedSlots(prepared.animals)<staffFoodWebSlots;
+    if(needPlants || needAnimals){
+        auto* stars=Simulator::cStarManager::Get();
+        if(!stars){
+            if(failure)*failure=L"Система недоступна. Повторите спуск с орбиты.";
+            return false;
+        }
+        if(needPlants){
+            eastl::vector<ResourceKey> available;
+            stars->GetDefaultTerrainThemeFlora(record.GetTerrainScriptSource(),available);
+            if(!spore_sdk::completeRoster(prepared.plants,available,staffFoodWebSlots)){
+                if(failure)*failure=L"Не хватает растений для T3. Проверьте состав планеты.";
+                return false;
+            }
+        }
+        if(needAnimals){
+            constexpr int fullRows=3;
+            const eastl::vector<ResourceKey> source;
+            eastl::vector<ResourceKey> available;
+            stars->PickAnimalSpecies(source,staffTScore,fullRows,0,0,available);
+            if(!spore_sdk::completeRoster(prepared.animals,available,staffFoodWebSlots)){
+                if(failure)*failure=L"Не хватает животных для T3. Проверьте состав планеты.";
+                return false;
+            }
+        }
     }
-    if(occupiedSlots(prepared.animals)<staffFoodWebSlots){
-        const auto pickFauna=baseAddress+ModAPI::ChooseAddress(0xBABC40,0xBACE60)-imageBase;
-        const Slots source;
-        Slots available;
-        CALL(pickFauna,void,Args(Simulator::cStarManager*,const Slots&,int,int,int,int,Slots&),
-            Args(stars,source,staffTScore,staffTScore,0,0,available));
-        completeFoodWeb(prepared.animals,available);
-    }
-    if(occupiedSlots(prepared.plants)<staffFoodWebSlots || occupiedSlots(prepared.animals)<staffFoodWebSlots)return false;
     applyStaffRecord(record,std::move(prepared));
     if(!staffHabitatReady(record,*terra)){
         applyStaffRecord(record,std::move(before));
+        if(failure)*failure=L"Spore не подтвердила условия T3. Проверьте климат и состав планеты.";
         return false;
     }
-    if(world.floraRoster.empty() || world.faunaRoster.empty())rememberStaffSpecies(record,world);
+    if(mode==StaffRestore::SaveInventory){
+        if(!saveStaffRosters(world,[&]{rememberStaffSpecies(record,world);},save,
+                            [&]{applyStaffRecord(record,std::move(before));})){
+            if(failure)*failure=L"Не удалось сохранить состав. Изменения отменены. Проверьте доступ к сохранениям.";
+            trace("atlas-inventory-staff-save-rolled-back");
+            return false;
+        }
+    }else if(world.floraRoster.empty() || world.faunaRoster.empty())rememberStaffSpecies(record,world);
     return true;
 }
 void mergeStaffRoster(std::vector<ResourceKey>& roster,const eastl::vector<ResourceKey>& generated,size_t limit){
@@ -161,8 +180,11 @@ void openOcean(const World& world){
     }else{
         galaxy_surface::exit();
         notice=result==galaxy_surface::Entry::NoHabitat?
-            L"Для наблюдения за клетками нужно больше воды.":L"Не удалось загрузить модели клеток.";
-        trace(result==galaxy_surface::Entry::NoHabitat?"atlas-cell-no-habitat":"atlas-cell-unavailable");
+            L"Для наблюдения за клетками нужно больше воды.":
+            result==galaxy_surface::Entry::CameraUnavailable?L"Камера океана недоступна. Повторите вход с орбиты.":
+            L"Не удалось загрузить модели клеток.";
+        trace(result==galaxy_surface::Entry::NoHabitat?"atlas-cell-no-habitat":
+              result==galaxy_surface::Entry::CameraUnavailable?"atlas-cell-camera-unavailable":"atlas-cell-unavailable");
     }
 }
 Simulator::TechLevel settlementTarget(cPlanetRecord& record,const World& world){
@@ -187,22 +209,8 @@ Simulator::TechLevel settlementTarget(cPlanetRecord& record,const World& world){
 bool prepareLandingSpecies(cStarRecord& star,const World* world,bool universeCity){
     auto* manager=Editors::cSpeciesManager::Get();
     if(!manager)return false;
-    if(!universeCity){
-        if(star.mCitizenSpeciesKey.instanceID)
-            if(auto* profile=manager->GetSpeciesProfile(star.mCitizenSpeciesKey)){
-                star.mpSpeciesProfile=profile;
-                return true;
-            }
-        if(star.mTechLevel>=Simulator::TechLevel::Tribe && ModAPI::GetGameType()==ModAPI::GameType::March2017){
-            constexpr uintptr_t imageBase=0x400000,resolveStarSpecies=0xbba670;
-            constexpr unsigned char entry[]{0x56,0x8b,0xf1,0x8b,0x4e,0x74,0x8d,0x46,0x74};
-            const auto address=baseAddress+resolveStarSpecies-imageBase;
-            if(!std::memcmp(reinterpret_cast<const void*>(address),entry,sizeof(entry))){
-                using Resolve=Simulator::cSpeciesProfile*(__thiscall*)(cStarRecord*);
-                if(reinterpret_cast<Resolve>(address)(&star))return true;
-            }
-        }
-    }
+    if(!universeCity && spore_sdk::prepareNativeCitizens(star,*manager,Simulator::TechLevel::Tribe,
+                                                         spore_sdk::resolveCitizenProfile))return true;
     if(!world || !world->species.instanceID)return false;
     auto* profile=manager->GetSpeciesProfile(world->species);
     if(!profile || !profile->mCreatureKey.instanceID)return false;
@@ -256,7 +264,12 @@ bool realizeSettlement(cPlanetRecord& record,World& world,Simulator::TechLevel d
     const bool tribe=desired==TechLevel::Tribe;
     if(desired==TechLevel::Empire){
         auto* star=Simulator::GetActiveStarRecord();
-        if(!star || !StarManager.GetEmpireForStar(star)){
+        auto* stars=Simulator::cStarManager::Get();
+        if(!star || !stars){
+            notice=L"Система недоступна. Вернитесь на орбиту и повторите спуск.";
+            return false;
+        }
+        if(!stars->GetEmpireForStar(star)){
             notice=L"У звезды пока нет космического правительства.";
             return false;
         }
@@ -441,9 +454,12 @@ void navigate(bool approach,bool toolsLanding){
                         return;
                     }
                     if(stored && !saveBlocked){
-                        if(stored->staffOfLife)restoreStaffHabitat(record,*stored);
-                        if(!stored->floraRoster.empty() || stored->plantStocks)applyLivingFlora(record,*stored);
-                        if(!stored->wildlifeHabitat)applyFaunaRoster(record,*stored);
+                        if(!prepareLandingHabitat(*stored,
+                            [&]{return restoreStaffHabitat(record,*stored,&notice);},restoreLandingSpecies,
+                            [&]{applyLivingFlora(record,*stored);},[&]{applyFaunaRoster(record,*stored);})){
+                            trace("atlas-landing-staff-restore-failed");
+                            return;
+                        }
                         if(desired==TechLevel::Tribe || (wantsCity && landing==CityLanding::City)){
                             if(!realizeSettlement(record,*stored,desired)){
                                 restoreLandingSpecies();
@@ -489,7 +505,10 @@ void navigate(bool approach,bool toolsLanding){
             orbitYaw=.85f;
             orbitPitch=.39f;
             orbitZoom=1.f;
-            setOrbitCamera();
+            if(!setOrbitCamera()){
+                notice=L"Система открыта. Камера обзора недоступна, оставлена текущая камера.";
+                trace("atlas-orbit-camera-unavailable");
+            }
             trace("atlas-system-entered");
         }else notice=L"Не удалось открыть систему.";
     }
@@ -577,8 +596,9 @@ void updateSurfaceTools(SpaceContext context){
     auto world=entry==worldsByPlanetId.end()?snapshot(*record):entry->second;
     auto previousRecord=captureStaffRecord(*record);
     world.staffOfLife=false;
-    if(!restoreStaffHabitat(*record,world)){
-        notice=L"Посох Жизни не применён: не удалось подготовить климат и полный набор видов T3.";
+    std::wstring failure;
+    if(!restoreStaffHabitat(*record,world,&failure)){
+        notice=failure.empty()?L"Посох Жизни не применён: не удалось подготовить климат и полный набор видов T3.":std::move(failure);
         trace("atlas-staff-preparation-failed");
         return;
     }

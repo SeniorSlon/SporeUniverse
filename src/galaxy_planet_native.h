@@ -12,7 +12,6 @@ namespace galaxy_planet_design { struct Design; }
 namespace galaxy_planet_preview { struct HeightMap; }
 
 namespace galaxy_planet_native {
-int terrascore(float atmosphere,float temperature);
 std::optional<uint32_t> nextId(Simulator::cStarRecord&);
 enum class OrbitState { Active, Destroyed };
 bool attach(Simulator::cStarRecord&,Simulator::cSolarSystem&,uint32_t,const galaxy_planet_design::Design&,

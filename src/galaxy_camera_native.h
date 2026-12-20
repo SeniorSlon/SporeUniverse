@@ -1,5 +1,6 @@
 #pragma once
 
+#include "sdk/camera.h"
 #include <Spore/App/ICamera.h>
 #include <Spore/App/IMessageListener.h>
 
