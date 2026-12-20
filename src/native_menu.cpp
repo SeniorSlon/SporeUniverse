@@ -112,12 +112,11 @@ struct Search {
 };
 bool findVisibleRow(IWindow* window,void* data) {
     auto& search=*static_cast<Search*>(data);
+    if(search.interactive)return false;
     if(window->GetControlID()!=search.id || !visible(window))return true;
-    const bool interactive=hitStockRow(window);
-    if(!search.candidate || (interactive && !search.interactive)){
-        search.candidate=window;search.interactive=interactive;
-    }
-    return true;
+    search.interactive=hitStockRow(window);
+    if(!search.candidate || search.interactive)search.candidate=window;
+    return !search.interactive;
 }
 IWindow* galleryRow(IWindow* root,uint32_t id){
     Search search{id};
@@ -126,11 +125,12 @@ IWindow* galleryRow(IWindow* root,uint32_t id){
 }
 bool checkDialog(IWindow* window,void* data) {
     bool& present=*static_cast<bool*>(data);
-    if(present || !visible(window) || window->IsIgnoringMouse())return true;
+    if(present)return false;
+    if(!visible(window) || window->IsIgnoringMouse())return true;
     const char* component=window->GetComponentName();
     if(!object_cast<IDialog>(window) && (!component || std::strcmp(component,"WinDialog")!=0))return true;
     present=inBranch(window,windowAt(midpoint(window->GetRealArea())));
-    return true;
+    return !present;
 }
 bool modalOpen(){
     auto* root=mainWindow();

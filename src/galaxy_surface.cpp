@@ -442,7 +442,7 @@ bool focus(){
     if(auto* manager=GameModeManager.GetCameraManager()){
         if(manager->GetActiveCameraID()==cameraId)return true;
         previousCamera=manager->GetActiveCameraID();
-        return manager->SetActiveCameraByID(cameraId);
+        return spore_sdk::activateObserver<Observer>(manager,cameraId,u"Galaxy Colony Observer");
     }
     return false;
 }
@@ -584,7 +584,7 @@ Entry enterCells(float temperature,float water,const galaxy_selection::Ecosystem
     if(!galaxy_stage::canObserveCells(water,galaxy_selection::population(population)))return Entry::NoHabitat;
     exit();
     auto* manager=GameModeManager.GetCameraManager();
-    if(!manager)return Entry::Unavailable;
+    if(!manager)return Entry::CameraUnavailable;
     models=ModelManager.CreateWorld(worldId,"Galaxy Microscopic Life");
     lighting=LightingManager.CreateLightingWorld(worldId);
     if(!models || !lighting)return Entry::Unavailable;
@@ -599,7 +599,7 @@ Entry enterCells(float temperature,float water,const galaxy_selection::Ecosystem
     cellTemperature=temperature;
     clock=cellX=cellY=0.f;
     distance=13.f;
-    if(!manager->SetActiveCameraByID(cameraId))return Entry::Unavailable;
+    if(!spore_sdk::activateObserver<Observer>(manager,cameraId,u"Galaxy Colony Observer"))return Entry::CameraUnavailable;
     setCellPopulation(population,food);
     placeCells();
     return readyStage?Entry::Ready:Entry::Unavailable;
@@ -659,7 +659,7 @@ Entry enter(const ResourceKey& key,unsigned population,galaxy_evolution::Stage s
     yaw=.45f;pitch=stage>=Stage::Tribe?.65f:.35f;
     distance=stage>=Stage::Tribe?40.f:32.f;
     clock=0.f;
-    if(focusOnEntry && !manager->SetActiveCameraByID(cameraId))return Entry::CameraUnavailable;
+    if(focusOnEntry && !spore_sdk::activateObserver<Observer>(manager,cameraId,u"Galaxy Colony Observer"))return Entry::CameraUnavailable;
     place(0.f,population);
     if(std::none_of(animals.begin(),animals.end(),[](const Creature& animal){return animal.actor.get()!=nullptr;}))
         return Entry::MissingModels;

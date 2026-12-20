@@ -2,6 +2,7 @@
 #include "world.h"
 #include "wildlife.h"
 #include "surface_tools.h"
+#include "planet_visit.h"
 #include "editor.h"
 #include "generation.h"
 #include "inventory.h"
@@ -15,7 +16,8 @@ ResourceKey plantAsset(ResourceKey key){
     if(!key.instanceID)return {};
     key.typeID=TypeIDs::flr;
     const ResourceKey model{key.instanceID,TypeIDs::bem,key.groupID};
-    return ResourceManager.FindRecord(key) || ResourceManager.FindRecord(model)?key:ResourceKey{};
+    auto* resources=Resource::IResourceManager::Get();
+    return resources && (resources->FindRecord(key) || resources->FindRecord(model))?key:ResourceKey{};
 }
 bool samePlant(const ResourceKey& left,const ResourceKey& right){
     return left.instanceID==right.instanceID && left.groupID==right.groupID;
@@ -84,13 +86,19 @@ void syncLeader(World& world){
     world.lineage.progress=branch.progress;
     if(branch.stage!=evolution::Stage::Cell)world.species=galaxy_surface::landModel(branch);
 }
-void openOcean(const World& world);
 void closePlanetInventory();
 void restoreInventory(const InventoryReturn&,const std::wstring& feedback);
 constexpr uint32_t plantEditorSetup=id("AtlasFloraEditor");
-void resumeCellEditor(bool cell){
-    if(!cell)return;
-    if(const auto* world=selectedWorld())openOcean(*world);
+bool hasPlantEditor(){
+    auto* resources=Resource::IResourceManager::Get();
+    return resources && resources->FindRecord({plantEditorSetup,TypeIDs::prop,GroupIDs::EditorSetup});
+}
+void finishCellEditor(bool returnToOcean,std::wstring message,const wchar_t* brief=nullptr){
+    notice=editorReturnNotice(returnToOcean,std::move(message),[]{
+        notice.clear();
+        if(const auto* world=selectedWorld())openOcean(*world);
+        return std::move(notice);
+    },brief);
 }
 bool canEditComposition(const CompositionEdit& edit){
     const auto context=Simulator::GetCurrentContext();
@@ -108,8 +116,8 @@ void restoreSurfaceEditorCamera(const EditorVisit& visit){
     auto* camera=GameModeManager.GetCameraManager();
     if(visit.surfaceCamera && Simulator::GetCurrentContext()==SpaceContext::Planet &&
        record && visit.target==record->mKey.internalValue && camera &&
-       camera->GetActiveCameraID()!=*visit.surfaceCamera)
-        camera->SetActiveCameraByID(*visit.surfaceCamera);
+       !spore_sdk::activateCamera(*camera,*visit.surfaceCamera))
+        trace("atlas-editor-camera-restore-unavailable");
 }
 bool waitingForNativeGameplay(){
     auto* time=Simulator::cGameTimeManager::Get();
@@ -122,8 +130,7 @@ void editorNotOpened(const wchar_t* message,const char* event){
     restoreSurfaceEditorCamera(*editor);
     editor.reset();
     game_window::setStageActive(true);
-    if(returnToOcean && !viewingColony)resumeCellEditor(true);
-    notice=message;
+    finishCellEditor(returnToOcean && !viewingColony,message);
     if(returnInventory)restoreInventory(*returnInventory,notice);
     trace(event);
 }
@@ -178,7 +185,7 @@ void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject>
             reject(L"Состав жизни можно менять с орбиты.");
             return;
         }
-        if(plant && !ResourceManager.FindRecord({plantEditorSetup,TypeIDs::prop,GroupIDs::EditorSetup})){
+        if(plant && !hasPlantEditor()){
             reject(L"Редактор растений недоступен в этой установке.");
             return;
         }
@@ -204,7 +211,7 @@ void openEditor(std::optional<unsigned> branchIndex,std::optional<NativeSubject>
             if(slot<world->floraRoster.size())original=&world->floraRoster[slot];
         }else if(slot<record->mPlantSpecies.size())original=&record->mPlantSpecies[slot];
         if(!original || !samePlant(*original,source) || !plantAsset(source).instanceID ||
-           !ResourceManager.FindRecord({plantEditorSetup,TypeIDs::prop,GroupIDs::EditorSetup})){
+           !hasPlantEditor()){
             reject(L"Игра не нашла этот вид или штатный редактор растений.");
             return;
         }
@@ -522,8 +529,7 @@ void applyEditorResult(const EditorVisit& visit,const ResourceKey& key){
         return;
     }
     if(!key.instanceID){
-        resumeCellEditor(returnToOcean);
-        notice=L"Новый вид не выбран. Сохрани новую копию в редакторе.";
+        finishCellEditor(returnToOcean,L"Новый вид не выбран. Сохрани новую копию в редакторе.",L"Вид не выбран.");
         trace("atlas-editor-return-no-new-creature");
         return;
     }
@@ -562,23 +568,16 @@ void applyEditorResult(const EditorVisit& visit,const ResourceKey& key){
                 notice=L"Новая ветвь · Скорость "+std::to_wstring(speed)+L" · Атака "+std::to_wstring(attack);
                 if(save()){
                     if(!cell)stopPopulationView();
-                    else{
-                        auto confirmation=std::move(notice);
-                        resumeCellEditor(returnToOcean);
-                        if(viewingColony)notice=std::move(confirmation);
-                    }
+                    else finishCellEditor(returnToOcean,std::move(notice),L"Вид сохранён.");
                     trace("atlas-individual-edited");
                 }else{
                     world=std::move(previous);
-                    auto failure=std::move(notice);
-                    resumeCellEditor(returnToOcean);
-                    notice=std::move(failure);
+                    finishCellEditor(returnToOcean,std::move(notice),L"Сбой записи.");
                 }
                 return;
             }
         }
-        resumeCellEditor(returnToOcean);
-        notice=L"Не удалось применить правку к особи.";
+        finishCellEditor(returnToOcean,L"Не удалось применить правку к особи.",L"Без изменений.");
         return;
     }
     if(visit.inventory && visit.inventory->tab==InventoryTab::Species){

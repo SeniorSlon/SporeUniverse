@@ -288,6 +288,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
     updateSurfaceTools(home?context:SpaceContext::None);
     if(!home || context==SpaceContext::None)return;
     updateSettlementVisibility();
+    const bool returningToOrbit=borrowedSurface && context==SpaceContext::SolarSystem;
     if(updateLift(context))return;
     const bool openingCampaign=!campaign;
     if(openingCampaign){
@@ -443,7 +444,10 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         orbitYaw-=input.deltaX*.005f;
         orbitPitch=std::clamp(orbitPitch+input.deltaY*.004f,-1.25f,1.25f);
         orbitZoom=std::clamp(orbitZoom*std::pow(.86f,input.wheel),.42f,3.5f);
-        if(!borrowedSurface)setOrbitCamera();
+        if(!borrowedSurface && !setOrbitCamera() && returningToOrbit){
+            if(notice.empty())notice=L"Камера орбиты недоступна. Оставлена текущая камера.";
+            trace("atlas-orbit-camera-unavailable");
+        }
     }
     bool zoomNavigation=false,zoomOutToUniverse=false;
     if(context==SpaceContext::Galaxy && !viewingColony){

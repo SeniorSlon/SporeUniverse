@@ -2,6 +2,7 @@
 #include "world.h"
 #include "surface_tools.h"
 #include "navigation.h"
+#include "../sdk/star_grid.h"
 #include "hud.h"
 #include "persistence.h"
 
@@ -9,10 +10,7 @@ namespace native_galaxy::detail {
 cStarRecord* starById(uint32_t root){
     auto* manager=Simulator::cStarManager::Get();
     if(!manager)return nullptr;
-    for(const auto& sector:manager->mStarRecordGrid)
-        for(const auto& star:sector)
-            if(star && star->mKey.internalValue==root)return star.get();
-    return nullptr;
+    return spore_sdk::campaignStar(manager->mStarRecordGrid,Simulator::StarID(root));
 }
 void prepareGalaxyRoots(){
     if(galaxyRootsReady || !campaign)return;
@@ -171,6 +169,10 @@ void commitPlanetDraft(){
         draft.message=L"Задай имя и проверь параметры планеты.";
         return;
     }
+    if(!spore_sdk::nativeTScore()){
+        draft.message=L"Расчёт T-уровня недоступен. Проверьте совместимость версии Spore.";
+        return;
+    }
     World created;
     created.name=design.name;
     created.climate={design.temperature,design.atmosphere};
@@ -294,19 +296,26 @@ void restoreCreatedPlanets(SpaceContext context){
         if(Simulator::PlanetID(id).GetStarID()!=system->mKey)continue;
         if(!world.destroyed && world.staffOfLife && !world.design && !saveBlocked){
             const auto& records=system->GetPlanetRecords();
-            const auto index=id>>24;
+            const auto index=spore_sdk::planetIndex(id);
             if(index==records.size()){
                 planet_design::Design restored;
                 restored.name=world.name;
                 restored.temperature=world.climate.temperature;
                 restored.atmosphere=world.climate.atmosphere;
                 restored.water=world.water;
-                if(galaxy_planet_native::attach(*system,*star->mpSolarSystem,id,restored))
-                    trace("atlas-staff-orbit-restored");
+                if(!galaxy_planet_native::attach(*system,*star->mpSolarSystem,id,restored)){
+                    notice=spore_sdk::nativeTScore()?
+                        L"Не удалось вернуть «"+world.name+L"». Войдите в систему снова.":
+                        L"T-уровень недоступен. Проверьте версию Spore.";
+                    trace("atlas-staff-orbit-restore-failed");
+                    continue;
+                }
+                trace("atlas-staff-orbit-restored");
             }
             if(index<records.size() && records[index] && records[index]->mKey.internalValue==id &&
-               !records[index]->IsDestroyed() && !records[index]->mbHomeWorld)
-                restoreStaffHabitat(*records[index],world);
+               !records[index]->IsDestroyed() && !records[index]->mbHomeWorld &&
+               !restoreStaffHabitat(*records[index],world,&notice))
+                trace("atlas-staff-habitat-restore-failed");
         }
         if(!world.design)continue;
         using galaxy_planet_native::OrbitState;

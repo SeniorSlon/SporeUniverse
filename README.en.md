@@ -31,6 +31,8 @@ You'll need **Spore: Galactic Adventures** for Windows and the [Spore ModAPI Lau
 2. Open **Spore ModAPI Easy Installer** and select the file without unpacking it.
 3. Start the game through **Spore ModAPI Launcher**.
 
+If an update reports a missing GetDefaultTerrainThemeFlora or PickAnimalSpecies entry point, update the Spore ModAPI Launcher Kit.
+
 ## Two ways to start
 
 **Try it right away.** Pick an unused star in the main menu. Choose the blue spiral labelled **Вселенная** (Universe) at the bottom of the stage wheel and accept the invitation in the prologue.
@@ -77,6 +79,10 @@ If you see **Не удалось прочитать сохранение** (Coul
 If saving fails while creating a galaxy, restore write access and click **Создать галактику** (Create galaxy) again.
 
 When you revisit a system, the planets you created stay in their original orbits. Destroyed worlds remain inaccessible.
+
+If the T-score is unavailable, check that your version of Spore is compatible with the mod. Climate changes that require this calculation are cancelled.
+
+If the ocean camera is unavailable, try entering again from orbit. If the Staff of Life cannot find enough plants or animals, check **Состав планеты** (Planet inventory). Landing stops and the previous climate and species remain intact. If the restored inventory cannot be saved, the changes are rolled back. Check write access to your saves and reopen Planet inventory.
 
 **To make a backup**, close the game and copy the `%APPDATA%\Spore\Games` folder together with `%LOCALAPPDATA%\SporeLivingPlanet\galaxy-stage-<ID>.sav`. The number identifies the campaign's home planet.
 

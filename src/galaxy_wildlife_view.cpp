@@ -1,6 +1,7 @@
 #include "galaxy_wildlife_view.h"
 #include "galaxy_camera_native.h"
 #include "galaxy_wildlife.h"
+#include "sdk/plants.h"
 #include <Spore/ModAPI.h>
 #include <Spore/App/IGameModeManager.h>
 #include <Spore/App/ICameraManager.h>
@@ -227,10 +228,14 @@ void fit(Graphics::Model* model,float height,float& scale,float& foot){
 }
 const std::optional<Math::ColorRGBA>& savedPlantColor(const ResourceKey& species){
     const ResourceKey key{species.instanceID,TypeIDs::flr,species.groupID};
-    auto [entry,inserted]=plantColors.try_emplace(key);
-    if(!inserted)return entry->second;
+    if(const auto entry=plantColors.find(key);entry!=plantColors.end())return entry->second;
+    static const std::optional<Math::ColorRGBA> unavailable;
+    auto* resources=Resource::IResourceManager::Get();
+    if(!resources)return unavailable;
     auto* saved=Resource::Paths::GetSaveArea(Resource::SaveAreaID::Plants);
-    if(!saved || !ResourceManager.FindRecord({key.instanceID,TypeIDs::bem,key.groupID},nullptr,saved))
+    if(!saved)return unavailable;
+    const auto entry=plantColors.try_emplace(key).first;
+    if(!resources->FindRecord({key.instanceID,TypeIDs::bem,key.groupID},nullptr,saved))
         return entry->second;
     auto creation=key;
     Editors::cCreatureDataResource* raw=nullptr;
@@ -298,10 +303,12 @@ bool uploadPlantPaint(const ResourceKey& species,Graphics::Texture* texture){
 }
 
 void applyPlantAppearance(Graphics::Model& model,const ResourceKey& species){
-    if(!loadPlantPaint(species).pixels.empty() &&
-       uploadPlantPaint(species,TextureManager.GetRasterTexture(species.instanceID,floraDiffuseGroup))){
-        model.mFlags&=~Graphics::kModelFlagUseColor;
-        return;
+    if(!loadPlantPaint(species).pixels.empty()){
+        auto* textures=Graphics::ITextureManager::Get();
+        if(textures && uploadPlantPaint(species,textures->GetRasterTexture(species.instanceID,floraDiffuseGroup))){
+            model.mFlags&=~Graphics::kModelFlagUseColor;
+            return;
+        }
     }
     if(const auto& color=savedPlantColor(species))applyPlantColor(model,*color);
 }
@@ -351,21 +358,15 @@ void updatePlants(const Terrain::cTerrainMapSet& map,const std::vector<ResourceK
     const auto now=GetTickCount64();
     if(biomass && !roster.empty() && now>=nextPlantLookup && Simulator::cGameNounManager::Get()){
         nextPlantLookup=now+1000;
+        auto* resources=Resource::IResourceManager::Get();
         for(const auto& species:roster){
             if(!species.instanceID || plantModels.count(species))continue;
             const ResourceKey baked{species.instanceID,TypeIDs::gmdl,floraLOD0Group};
             const ResourceKey stock{species.instanceID,TypeIDs::rw4,floraLOD0Group};
-            if(ResourceManager.GetResource(baked)){
+            if(resources && resources->GetResource(baked)){
                 plantModels.emplace(species,baked);
-            }else if(ResourceManager.FindRecord(stock)){
+            }else if(resources && resources->FindRecord(stock)){
                 plantModels.emplace(species,stock);
-            }else if(auto* baker=Editors::IBakeManager::Get();
-                     baker && !requestedPlantBakes.count(species) &&
-                     ResourceManager.FindRecord({species.instanceID,TypeIDs::bem,species.groupID})){
-                requestedPlantBakes.insert(species);
-                const ResourceKey source{species.instanceID,TypeIDs::flr,species.groupID};
-                if(!baker->IsBakingOrBaked(source))
-                    baker->BakeModel(source,Editors::BakeParameters(0));
             }
         }
         for(const auto& source:Simulator::GetData<Simulator::cGamePlant>().data){
@@ -377,7 +378,7 @@ void updatePlants(const Terrain::cTerrainMapSet& map,const std::vector<ResourceK
             });
             if(species!=roster.end())plantModels.try_emplace(*species,model);
         }
-        if(const auto* manager=Simulator::cGamePlantManager::Get()){
+        if(const auto* manager=Simulator::cGamePlantManager::Get();manager && resources){
             for(const auto& slot:manager->Plants){
                 if(!slot.mModelIDLOD0)continue;
                 const auto species=std::find_if(roster.begin(),roster.end(),[&](const auto& key){
@@ -386,17 +387,26 @@ void updatePlants(const Terrain::cTerrainMapSet& map,const std::vector<ResourceK
                 if(species==roster.end() || plantModels.count(*species))continue;
                 for(uint32_t group:{floraLOD0Group,species->groupID,uint32_t(0)}){
                     const ResourceKey model{slot.mModelIDLOD0,TypeIDs::gmdl,group};
-                    if(ResourceManager.GetResource(model)){
+                    if(resources->GetResource(model)){
                         plantModels.emplace(*species,model);
                         break;
                     }
                     const ResourceKey stock{slot.mModelIDLOD0,TypeIDs::rw4,group};
-                    if(ResourceManager.FindRecord(stock)){
+                    if(resources->FindRecord(stock)){
                         plantModels.emplace(*species,stock);
                         break;
                     }
                 }
             }
+        }
+        // Reuse live plants and stock LODs before asking the editor to build a model.
+        for(const auto& species:roster){
+            if(!resources || !species.instanceID || plantModels.count(species))continue;
+            const ResourceKey source{species.instanceID,TypeIDs::flr,species.groupID};
+            if(requestedPlantBakes.count(source) ||
+               !resources->FindRecord({species.instanceID,TypeIDs::bem,species.groupID}))continue;
+            if(auto* baker=Editors::IBakeManager::Get())
+                spore_sdk::requestPlantBake(requestedPlantBakes,source,*baker,Editors::BakeParameters(0));
         }
         refreshTerrainPlantColors(roster);
         if(!plantReplacements.empty()){
@@ -530,7 +540,9 @@ std::optional<Vector3> visiblePlant(const ResourceKey& key){
     Vector3 anchor=cameraTarget,direction{};
     if(viewer){
         const auto viewport=viewer->GetViewport();
-        viewer->GetCameraToPoint(float(viewport.Width)*.5f,float(viewport.Height)*.5f,anchor,direction);
+        Vector3 eye{};
+        if(viewer->GetCameraToPoint(float(viewport.Width)*.5f,float(viewport.Height)*.5f,eye,direction) &&
+           std::isfinite(eye.Dot(eye)))anchor=eye;
     }
     std::optional<Vector3> best;
     float nearest=std::numeric_limits<float>::infinity();
@@ -715,10 +727,10 @@ bool activateObserver(){
     auto* manager=GameModeManager.GetCameraManager();
     if(!manager)return false;
     if(!manager->GetCamera(cameraId))manager->PutCamera(cameraId,new Observer(),u"Galaxy Wildlife Habitat Observer");
-    if(!cameraActive()){
+    if(manager->GetActiveCameraID()!=cameraId){
         priorCamera=manager->GetActiveCameraID();
         yaw=-.8f;pitch=.59f;distance=31.f;
-        if(!manager->SetActiveCameraByID(cameraId))return false;
+        if(!spore_sdk::activateCamera(*manager,cameraId))return false;
     }
     return true;
 }

@@ -1,4 +1,6 @@
 #include "galaxy_planet_native.h"
+#include "sdk/terraforming.h"
+#include "sdk/star_grid.h"
 #include "galaxy_planet_design.h"
 #include "galaxy_planet_preview.h"
 
@@ -10,7 +12,6 @@
 #include <Spore/Simulator/SubSystem/PlanetModel.h>
 #include <Spore/Simulator/SubSystem/SpacePlayerData.h>
 #include <Spore/Simulator/SubSystem/StarManager.h>
-#include <Spore/Simulator/SubSystem/TerraformingManager.h>
 #include <Spore/Terrain/ITerrainResourceManager.h>
 #include <Spore/Terrain/cTerrainMapSet.h>
 #include <algorithm>
@@ -19,21 +20,6 @@
 #include <cstring>
 #include <limits>
 #include <map>
-
-// Bind only these entries. Pulling in the SDK's whole Planets object duplicates the
-// explicitly bound entry points that the Universe module already uses.
-namespace Simulator {
-auto_STATIC_METHOD_VOID(cPlanetRecord,Create,Args(PlanetID planetId,cPlanetRecordPtr& dst),Args(planetId,dst));
-auto_METHOD_VOID_(cEllipticalOrbit,Precalculate);
-auto_METHOD_VOID(cStarManager,RecordToPlanet,Args(cPlanetRecord* record,cPlanetPtr& dst),Args(record,dst));
-}
-namespace App {
-auto_STATIC_METHOD_(IPropManager,IPropManager*,Get);
-}
-namespace Terrain {
-auto_STATIC_METHOD_(ITerrainResourceManager,ITerrainResourceManager*,Get);
-auto_METHOD_const(cTerrainMapSet,float,GetHeight,Args(const Vector3& direction),Args(direction));
-}
 
 namespace galaxy_planet_native {
 namespace {
@@ -245,7 +231,7 @@ void setOrbit(cPlanetRecord& record,const cStarRecord& star,float position){
     orbit.mbNullOrbit=false;
     orbit.mPlaneNormal={0,0,1};
     orbit.mEccentricity=0.f;
-    const float phase=float((record.mKey.internalValue>>24)%9u)*2.39996323f;
+    const float phase=float(spore_sdk::planetIndex(record.mKey.internalValue)%9u)*2.39996323f;
     orbit.mPerihelion={distance*std::cos(phase),distance*std::sin(phase),0};
     orbit.mPeriod=std::clamp(distance*.64f,25.f,420.f);
     orbit.Precalculate();
@@ -256,14 +242,6 @@ bool owns(const cPlanetRecord& record,uint32_t id){
 }
 
 } // namespace
-
-int terrascore(float atmosphere,float temperature){
-    // This game's two-float helper uses cdecl, despite the SDK member declaration.
-    // A member call would leave both arguments on the stack after returning.
-    using Calculate=int(__cdecl*)(float,float);
-    const auto address=Simulator::Addresses(cTerraformingManager)::CalculateTScore;
-    return address?reinterpret_cast<Calculate>(baseAddress+address)(atmosphere,temperature):0;
-}
 
 std::optional<uint32_t> nextId(cStarRecord& star){
     if(!isStellarSystem(star) || !star.mKey.internalValue)return {};
@@ -281,7 +259,7 @@ bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Desig
     auto* manager=Simulator::cStarManager::Get();
     if(!manager)return false;
     star.GetPlanetRecords();
-    const auto index=planetId>>24;
+    const auto index=spore_sdk::planetIndex(planetId);
     if(index>maxPlanetIndex || index>star.mPlanets.size())return false;
     auto& live=system.mPlanets;
     const auto found=std::find_if(live.begin(),live.end(),[planetId](const auto& planet){
@@ -307,6 +285,11 @@ bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Desig
         record=star.mPlanets[index];
         if(!record || !owns(*record,planetId))return false;
     }
+    std::optional<int> score;
+    if(append){
+        score=spore_sdk::tScore(design.atmosphere,design.temperature);
+        if(!score)return false;
+    }
     if(state==OrbitState::Active && !registerTerrain(terrainKey(planetId),design))return false;
     if(append){
         cPlanetRecord::Create(PlanetID(planetId),record);
@@ -316,8 +299,7 @@ bool attach(cStarRecord& star,cSolarSystem& system,uint32_t planetId,const Desig
         }
         const auto name=std::u16string(design.name.begin(),design.name.end());
         record->mName.assign(name.c_str());
-        const int score=std::clamp(terrascore(design.atmosphere,design.temperature),0,3);
-        record->mType=Simulator::PlanetType(int(Simulator::PlanetType::T0)+score);
+        record->mType=Simulator::PlanetType(int(Simulator::PlanetType::T0)+*score);
         record->mFlags=0;
         record->mbHomeWorld=false;
         record->mTechLevel=Simulator::TechLevel::None;

@@ -294,13 +294,14 @@ void fillPlanetInventory(cPlanetRecord& record){
     }
 }
 void openPlanetInventory(cPlanetRecord& record){
+    inventoryFeedback.clear();
     if(!saveBlocked && Simulator::GetCurrentContext()==SpaceContext::SolarSystem){
         const auto entry=worldsByPlanetId.find(record.mKey.internalValue);
         if(entry!=worldsByPlanetId.end()){
             auto& stored=entry->second;
             if(stored.staffOfLife && (stored.floraRoster.empty() || stored.faunaRoster.empty()) &&
-               restoreStaffHabitat(record,stored))
-                save();
+               !restoreStaffHabitat(record,stored,&inventoryFeedback,StaffRestore::SaveInventory))
+                trace("atlas-inventory-staff-restore-failed");
         }
     }
     const auto* world=selectedWorld();
@@ -308,7 +309,6 @@ void openPlanetInventory(cPlanetRecord& record){
     inventoryWorld=record.mKey.internalValue;
     inventoryPage=0;
     inventoryPreview.reset();
-    inventoryFeedback.clear();
     fillPlanetInventory(record);
     overlay=season_view::UniverseOverlay::PlanetInventory;
     trace("atlas-planet-inventory-open");

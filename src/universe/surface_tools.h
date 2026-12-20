@@ -3,7 +3,9 @@
 
 namespace native_galaxy::detail {
 size_t occupiedSlots(const eastl::vector<ResourceKey>& slots);
-bool restoreStaffHabitat(cPlanetRecord& record,World& world);
+enum class StaffRestore { InMemory, SaveInventory };
+bool restoreStaffHabitat(cPlanetRecord& record,World& world,std::wstring* failure=nullptr,
+                         StaffRestore mode=StaffRestore::InMemory);
 bool surfaceToolPending();
 void openOcean(const World& world);
 Simulator::TechLevel settlementTarget(cPlanetRecord& record,const World& world);

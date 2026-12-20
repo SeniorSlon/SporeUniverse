@@ -39,15 +39,7 @@
 #include <optional>
 #include <sstream>
 #include <iomanip>
-
-// Bind the two accessors without importing unrelated SDK object files.
-namespace Simulator {
-auto_STATIC_METHOD_(cStarManager,cStarManager*,Get);
-auto_METHOD_VOID(cStarManager,RequirePlanetsForStar,Args(cStarRecord* target,StarRequestFilter* filter),Args(target,filter));
-auto_STATIC_METHOD_(cSimulatorSpaceGame,cSimulatorSpaceGame*,Get);
-auto_METHOD_(cStarRecord,eastl::vector<cPlanetRecordPtr>&,GetPlanetRecords);
-}
-auto_STATIC_METHOD_VOID(Simulator, SpaceTeleportTo, Args(cStarRecord* star), Args(star));
+#include "sdk/camera.h"
 
 namespace native_solar {
 namespace {
@@ -661,6 +653,7 @@ bool enter(bool stageWheel){
     auto system=current?current->mpSolarSystem.get():nullptr;
     auto manager=GameModeManager.GetCameraManager();
     if(!system || !manager){log("system-loading");return false;}
+    if(!manager->GetCamera(cameraId))manager->PutCamera(cameraId,new FollowCamera(),u"LivingPlanetSolarFollow");
     auto preferred=Simulator::GetActivePlanetRecord();
     if(!preferred)preferred=Simulator::GetPlayerHomePlanet();
     cPlanet* first=nullptr;
@@ -711,7 +704,7 @@ bool enter(bool stageWheel){
     aim();
     previousCamera=manager->GetActiveCameraID();
     phase=Phase::Orbit;
-    if(!manager->SetActiveCameraByID(cameraId)){
+    if(!spore_sdk::activateCamera(*manager,cameraId)){
         exit();
         if(stageWheel)game_window::setStageActive(true);
         log("camera-unavailable");
@@ -1441,7 +1434,8 @@ static bool hasCoreReward(){
 
 void init(const std::filesystem::path& directory){
     setSurfaceCameraGuard(true);
-    GameModeManager.GetCameraManager()->PutCamera(cameraId,new FollowCamera(),u"LivingPlanetSolarFollow");
+    if(auto* manager=GameModeManager.GetCameraManager())
+        manager->PutCamera(cameraId,new FollowCamera(),u"LivingPlanetSolarFollow");
     if(!directory.empty())launchTracePath=directory/L"native-solar-launch.tsv";
     livingSaveDirectory=directory;
 }

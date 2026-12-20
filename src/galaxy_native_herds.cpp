@@ -58,7 +58,9 @@ void place(uint32_t planet,const std::vector<ResourceKey>& fauna,const Terrain::
     nextPlacement=now+400;
     auto* nouns=Simulator::cGameNounManager::Get();
     auto* species=Editors::cSpeciesManager::Get();
-    if(!nouns || !species || !std::isfinite(map.GetWaterHeight()))return;
+    if(!nouns || !species)return;
+    const float water=map.GetWaterHeight();
+    if(!std::isfinite(water))return;
     const auto& herds=Simulator::GetData<Simulator::cHerd>().data;
     const auto& cities=Simulator::GetData<Simulator::cCity>().data;
     for(const auto& key:fauna){
@@ -82,12 +84,13 @@ void place(uint32_t planet,const std::vector<ResourceKey>& fauna,const Terrain::
             const float ring=std::sqrt(1.f-z*z),angle=float(slot)*2.3999632f;
             const Math::Vector3 direction{ring*std::cos(angle),ring*std::sin(angle),z};
             const float height=map.GetHeight(direction);
-            if(!std::isfinite(height) || height<=map.GetWaterHeight()+.25f)continue;
+            if(!std::isfinite(height) || height<=water+.25f)continue;
             // Low coasts can support a nest when the whole footprint is dry.
             const auto tangent=direction.Cross(std::abs(z)<.9f?Math::Vector3{0,0,1}:Math::Vector3{0,1,0}).Normalized();
             const auto across=direction.Cross(tangent);
             const auto dry=[&](const Math::Vector3& offset){
-                return map.GetHeight((direction*height+offset*4.f).Normalized())>map.GetWaterHeight()+.25f;
+                const float ground=map.GetHeight((direction*height+offset*4.f).Normalized());
+                return std::isfinite(ground) && ground>water+.25f;
             };
             if(!dry(tangent) || !dry(tangent*-1.f) || !dry(across) || !dry(across*-1.f))continue;
             const auto point=direction*height;
@@ -109,7 +112,7 @@ void place(uint32_t planet,const std::vector<ResourceKey>& fauna,const Terrain::
                         const auto tangent=member%2==0?east:north;
                         const auto radial=(point+tangent*(member<2?4.f:-4.f)).Normalized();
                         const auto ground=map.GetHeight(radial);
-                        if(!std::isfinite(ground) || ground<=map.GetWaterHeight())continue;
+                        if(!std::isfinite(ground) || ground<=water)continue;
                         auto* animal=Simulator::cCreatureAnimal::Create(radial*ground,profile,1,herd);
                         if(animal && std::none_of(herd->mHerd.begin(),herd->mHerd.end(),
                            [animal](const auto& other){return other.get()==animal;}))herd->mHerd.emplace_back(animal);
