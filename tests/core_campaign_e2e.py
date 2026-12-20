@@ -490,7 +490,7 @@ class Run:
         self.until("Universe stage", lambda s: s[4] == "1" and s[5] == home)
         checkpoint("core.accept")
         time.sleep(1)
-        self.click(870, 471)
+        self.click(1110, 38, atlas_hud=True)
         wait("atlas checkpoint", lambda: "atlas-manual-save" in (ATLAS / "galaxy-atlas.tsv").read_text())
         self.confirm_atlas_exit()
         launch = ATLAS / "native-solar-launch.tsv"
@@ -503,7 +503,7 @@ class Run:
         offset = len(log.read_text())
         if saved:
             self.click(600, 372, atlas_hud=True)
-            self.click(1097, 41, atlas_hud=True)
+            self.click(1160, 38, atlas_hud=True)
             wait("pause menu", lambda: "atlas-menu-open" in log.read_text()[offset:])
         if cancel:
             self.canvas.image().save(self.output / "pause-menu.png")
@@ -571,8 +571,8 @@ class Run:
         self.shot().save(self.output / "atlas-load-error.png")
         unchanged("on entry")
 
-        self.click(1093, 592, atlas_hud=True)  # Save location on the healthy Atlas HUD.
-        self.click(1097, 41, atlas_hud=True)   # Menu, after the Save click has been processed.
+        self.click(1110, 38, atlas_hud=True)  # Save location on the healthy Atlas HUD.
+        self.click(1160, 38, atlas_hud=True)   # Menu, after the Save click has been processed.
         wait("Atlas menu", lambda: "atlas-menu-open" in atlas_log.read_text())
         unchanged("after the Save click")
         assert "atlas-manual-save" not in atlas_log.read_text()
@@ -592,7 +592,7 @@ class Run:
         assert "atlas-load-failed" not in atlas_log.read_text()
         assert save.read_bytes() == good, "Restored Atlas changed on reopen"
         self.shot().save(self.output / "atlas-restored.png")
-        self.click(1093, 592, atlas_hud=True)
+        self.click(1110, 38, atlas_hud=True)
         wait("save the restored Atlas", lambda: "atlas-manual-save" in atlas_log.read_text())
         saved_header, *saved_lines = save.read_bytes().split(b"\n")
         saved_count = int(saved_header.split()[1])

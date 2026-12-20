@@ -40,6 +40,9 @@ class ReleaseChecks(unittest.TestCase):
         ET.ElementTree(mod).write(self.manifest, encoding="utf-8")
 
     def test_packaging_entrypoint(self):
+        icons = Path("assets/ui/map-actions.png")
+        (self.root / icons.parent).mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / icons, self.root / icons)
         for file in ["native_dialogue.py", "package.py"]:
             shutil.copyfile(ROOT / file, self.root / file)
         subprocess.run([sys.executable, str(self.root / "package.py")], check=True,
@@ -56,7 +59,10 @@ class ReleaseChecks(unittest.TestCase):
             entries[kind, group, ident] = resources[start:start + length]
         import native_dialogue as dialogue
         expected = (*dialogue.contact_resources(), dialogue.flora_paint_manifest(), dialogue.flora_editor_setup())
-        self.assertEqual(count, 4)
+        self.assertEqual(count, 5)
+        sprite = entries.pop((0x2F7D0004, 0x31A44893, 0xA135137A))
+        self.assertEqual(sprite, (ROOT / icons).read_bytes())
+        self.assertEqual(struct.unpack_from(">II", sprite, 16), (1143, 651))
         self.assertEqual(entries, {(kind, group, ident): data for kind, group, ident, data in expected})
 
     def test_wrong_mod_and_missing_unreleased_heading(self):

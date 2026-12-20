@@ -184,7 +184,7 @@ class WheelRun(Run):
         self.shot().save(self.output / "atlas.png")
         self.step = "save the campaign and return to the galaxy"
         before_save = len(self.atlas_events())
-        self.click(870, 471)
+        self.click(1110, 38, atlas_hud=True)
         self.until_step("write Atlas checkpoint",
                         lambda: "atlas-manual-save" in self.atlas_events()[before_save:])
         checkpoint_file = ATLAS / f"galaxy-stage-{home}.sav"
@@ -195,7 +195,7 @@ class WheelRun(Run):
         temporary = checkpoint_file.with_suffix(".sav.tmp")
         temporary.mkdir()
         try:
-            self.click(1093, 592, atlas_hud=True)
+            self.click(1110, 38, atlas_hud=True)
             self.until_step("report failed write", lambda: "atlas-save-failed" in self.atlas_events()[before_save:])
             assert checkpoint_file.read_bytes() == original
             assert self.atlas_events()[before_save:].count("atlas-manual-save") == 1

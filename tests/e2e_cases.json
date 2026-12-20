@@ -15,7 +15,7 @@
     "native_menu": ["wheel", "core", "save.recovery"],
     "native_save_card": ["wheel"],
     "native_solar": ["core", "wheel", "lineage"],
-    "season_view": ["core", "wheel", "lineage", "inventory", "save.recovery"],
+    "season_view map_art universe/map_hud": ["core", "wheel", "lineage", "inventory", "save.recovery"],
     "terrain3d": ["core", "wheel", "lineage"],
     "native_solar_mission": ["core"],
     "steve_dialogue transition_frame transition_policy": ["core", "wheel"],

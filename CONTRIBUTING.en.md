@@ -43,6 +43,7 @@ You don’t need to pick a target release. We’ll review your issue and assign 
 | Game logic | Extend the closest suite under `tests/`. Include the successful path and a relevant early exit. |
 | Stage transition, editor or save | Use a copy of a campaign. Exercise the action, cancel, re-enter and reload the same slot. |
 | Installer | Build the package and run `python tools/check_release.py --package build/LivingPlanet.sporemod`. |
+| Visible UI changes | Update the [screen gallery](assets/design/README.md) in the same PR. Include matching in-game captures before and after the change and list the states you checked. |
 | UI or translation | Check both player guides against the actual in-game labels. Follow the [UI style guide](SPORE_UI_STYLE_GUIDE.md) for interface changes. |
 
 The [Segeld test slot](tests/fixtures/segeld) starts in Space before the first encounter with Steve. Close Spore, then run `python tests/core_campaign_e2e.py` from the repository root. The runner plays on a copy and restores your profile when done. [Setup, coverage and recovery](docs/releases.md)

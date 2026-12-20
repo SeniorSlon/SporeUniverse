@@ -109,10 +109,10 @@ class LineageRun(Run):
         wait(name, observed, timeout)
         print(name, flush=True)
 
-    def play(self, enabled):
+    def play(self, enabled, *, on_map=False):
         f = self.frame()
         if bool(f.playing) != enabled:
-            x, y = (916, 200) if f.ocean else (1015, 437)
+            x, y = (40, 640) if on_map else (916, 200) if f.ocean else (1015, 437)
             self.hud(x, y)
             self.await_frame("time control", lambda frame: bool(frame.playing) == enabled)
 
@@ -245,12 +245,12 @@ class LineageRun(Run):
         wait("resumed Atlas", lambda: self.state()[4] == "1")
         if self.state()[0] == "map":
             self.wait_event("atlas-universe-open", trace)
-            self.play(False)
-            self.event("atlas-galaxy-entered", lambda: self.hud(1093, 476))
+            self.play(False, on_map=True)
+            self.event("atlas-galaxy-entered", lambda: self.hud(525, 640))
             destination = ATLAS / "lineage-replay-system.request"
             destination.write_text(str(planet), encoding="ascii")
             wait("select the checkpoint planet's star", lambda: not destination.exists())
-            self.event("atlas-system-entered", lambda: self.hud(1093, 476))
+            self.event("atlas-system-entered", lambda: self.hud(525, 640))
         self.await_frame("selected world", lambda f: f.planet)
         self.play(False)
         if self.state()[0] == "other":
@@ -326,8 +326,8 @@ class LineageRun(Run):
         self.start()
         self.until("saved Atlas campaign", lambda state: state[4] == "1")
         self.wait_event("atlas-universe-open", trace)
-        self.event("atlas-galaxy-entered", lambda: self.hud(1093, 476))
-        self.event("atlas-system-entered", lambda: self.hud(1093, 476))
+        self.event("atlas-galaxy-entered", lambda: self.hud(525, 640))
+        self.event("atlas-system-entered", lambda: self.hud(525, 640))
         self.await_frame("system ready", lambda f: f.planet)
         self.play(False)
         seen = set()
@@ -396,8 +396,8 @@ class LineageRun(Run):
         self.start()
         self.until("fixture enters Space", lambda row: row[0] == "map")
         self.event("atlas-universe-open", lambda: self.command("atlas"))
-        self.event("atlas-galaxy-entered", lambda: self.hud(1093, 476))
-        self.event("atlas-system-entered", lambda: self.hud(1093, 476))
+        self.event("atlas-galaxy-entered", lambda: self.hud(525, 640))
+        self.event("atlas-system-entered", lambda: self.hud(525, 640))
         self.await_frame("system controls", lambda f: f.planet)
         self.play(False)
         target = self.prepare_world()
@@ -502,8 +502,8 @@ class LineageRun(Run):
         self.start()
         self.until("reloaded same campaign in Atlas", lambda state: state[4] == "1" and state[5] == home)
         self.wait_event("atlas-universe-open", trace)
-        self.event("atlas-galaxy-entered", lambda: self.hud(1093, 476))
-        self.event("atlas-system-entered", lambda: self.hud(1093, 476))
+        self.event("atlas-galaxy-entered", lambda: self.hud(525, 640))
+        self.event("atlas-system-entered", lambda: self.hud(525, 640))
         self.await_frame("reloaded solar system with planet controls", lambda f: f.planet)
         self.play(False)
         seen = set()

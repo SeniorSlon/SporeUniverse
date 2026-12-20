@@ -61,13 +61,19 @@ enum class UniverseAction { None, Toggle, Previous, Next, EditSpecies, Seed, Set
     SmoothTerrain, BrushSmaller, BrushLarger, BrushWeaker, BrushStronger, OrbitCloser, OrbitFarther,
     UndoBrush, CommitPlanet, PlanetInventory, InventoryEcology, InventorySpecies, InventoryJournal, InventoryCancelPreview,
     InventoryRowFirst, InventoryRowLast=InventoryRowFirst+5, InventoryFindFirst, InventoryFindLast=InventoryFindFirst+5,
-    InventoryIntroduce, InventoryCreateSpecies, EditObserved, InventoryColonies, Count };
+    InventoryIntroduce, InventoryCreateSpecies, EditObserved, InventoryColonies, MapMedallion, Count };
 enum class UniverseOverlay { None, Menu, ConfirmExit, Saving, SavingExit, SaveFailed, ExitFailed, Saved, ConfirmBuster, Summary, PlanetEditor, PlanetInventory };
 enum class InventoryTab { Ecology, Species, Journal, Colonies, Introduce, Library };
 inline constexpr size_t planetInventoryPageSize=6;
 enum class PointerQuery { Activate, Hover };
 struct UniverseView {
     bool readOnly=false,selectStarFirst=false,onSurface=false;
+    bool map=false;
+    struct MapMarker {
+        ScreenPoint point{};
+        std::wstring name;
+    };
+    MapMarker chosen,preview;
     std::wstring galaxyUnavailable;
     UniverseAction hovered=UniverseAction::None,pressed=UniverseAction::None;
     std::wstring saveError;

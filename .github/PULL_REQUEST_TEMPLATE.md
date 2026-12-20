@@ -15,3 +15,5 @@
 ## Что осталось проверить / Remaining checks
 
 <!-- Если нужна проверка сопровождающего, назовите конкретный сценарий. Otherwise delete this section. -->
+
+<!-- Если изменился интерфейс, обновите assets/design/README.md и страницу экрана. Укажите ссылку на игровые кадры до и после, разрешения и результат визуальной проверки. For visible UI changes, update the gallery and screen page, then link matching game captures with resolutions and review results. -->
