@@ -74,9 +74,11 @@ If you're back in orbit, click **К поверхности** (Go to surface). On
 
 Hover over a dimmed button to see why the action is unavailable. A gold line marks the selected brush or tab.
 
-On the **Вселенная** (Universe) map, click **Сохранить** (Save) at the bottom of the right panel. In **Жизнь в океане** (Life in the Ocean), the same button is next to **На орбиту** (Return to orbit). Look for **Вселенная сохранена** (Universe saved). Choose **Меню → В главное меню** (Menu → Main menu), then **Сохранить и выйти** (Save and exit) or **Отмена** (Cancel). Confirm Spore's own save prompt too. If saving fails, follow the message and retry or choose **Продолжить** (Continue). Exiting with saving disabled discards changes. Closing **История** (History) returns to the pause menu.
+On the **Вселенная** (Universe) map, click the disk icon at the top right next to the menu gear. In **Жизнь в океане** (Life in the Ocean), the same button is next to **На орбиту** (Return to orbit). Look for **Вселенная сохранена** (Universe saved). Choose **Меню → В главное меню** (Menu → Main menu), then **Сохранить и выйти** (Save and exit) or **Отмена** (Cancel). Confirm Spore's own save prompt too. If saving fails, follow the message and retry or choose **Продолжить** (Continue). Exiting with saving disabled discards changes. Closing **История** (History) returns to the pause menu.
 
-![The Save button is at the bottom right of the Universe map panel](assets/readme/universe.png)
+A blue marker follows the object under the pointer. Click to select it. The gold marker and the name at the top left show your selection. Press **Enter** or use the Open button at the bottom. The other controls show a summary and let you create a galaxy. To go back, click **Назад** (Back) next to Pause or the medallion to the left of the name.
+
+**Известные космические расы** (Known spacefaring species) counts distinct species at the Space stage on surveyed worlds in the campaign. A species with several colonies counts once. Use **Ⅱ** to pause time and **▶** to resume. The gear opens the menu.
 
 If the game says there is no room for a galaxy at the edge of the map, move the map toward the center and try again. You can still save your campaign.
 

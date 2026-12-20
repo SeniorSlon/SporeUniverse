@@ -1,4 +1,5 @@
 """Build the resources used by Spore's native stage and editors."""
+from pathlib import Path
 from struct import pack, pack_into
 
 CNV_TYPE = 0x055ADA24
@@ -91,7 +92,9 @@ def contact_resources():
 
 
 def build_dialogue_package(destination):
-    write_package(destination, (*contact_resources(), flora_paint_manifest(), flora_editor_setup()))
+    icons = Path(__file__).resolve().parent / "assets" / "ui" / "map-actions.png"
+    map_actions = (0x2F7D0004, 0x31A44893, 0xA135137A, icons.read_bytes())
+    write_package(destination, (*contact_resources(), flora_paint_manifest(), flora_editor_setup(), map_actions))
 
 
 def write_package(destination, records):

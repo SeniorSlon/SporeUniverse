@@ -10,16 +10,42 @@ namespace galaxy_universe {
 namespace {
 struct StarVertex { float x,y,z,rhw; DWORD color; };
 struct SpriteVertex { float x,y,z,rhw; DWORD color; float u,v; };
-enum class Art { Arms, BlueStar, OrangeStar, Ring, Shine, Count };
+enum class Art { Arms, BlueStar, OrangeStar, Ring, Shine, Count, Selection };
 std::array<Microsoft::WRL::ComPtr<IDirect3DTexture9>,size_t(Art::Count)> art;
-void loadArt(){
+Microsoft::WRL::ComPtr<IDirect3DTexture9> selection;
+ULONGLONG selectionRetry=0;
+unsigned ringPixel(const std::vector<unsigned>& pixels,int x,int y){
+    // Additive sprite. Mask the galaxy inside the ring and the label pointer above it.
+    const int dx=x-32,dy=y-32;
+    const unsigned pixel=pixels[(383+dy)*1143+429+dx];
+    return dx*dx+dy*dy>=19*19 && dx*dx+dy*dy<30*30 && (pixel>>16&255)>16 && (pixel>>16&255)>(pixel&255)
+        ?pixel|0xff000000u:0;
+}
+void loadSelection(IDirect3DDevice9* device){
+    const auto& pixels=loadMapActions();
+    if(pixels.empty())return;
+    Microsoft::WRL::ComPtr<IDirect3DTexture9> texture;
+    if(FAILED(device->CreateTexture(64,64,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&texture,nullptr)))return;
+    D3DLOCKED_RECT lock{};
+    if(FAILED(texture->LockRect(0,&lock,nullptr,0)))return;
+    for(int y=0;y<64;++y){
+        auto row=reinterpret_cast<unsigned*>(static_cast<BYTE*>(lock.pBits)+y*lock.Pitch);
+        for(int x=0;x<64;++x)row[x]=ringPixel(pixels,x,y);
+    }
+    if(SUCCEEDED(texture->UnlockRect(0)))selection=texture;
+}
+void loadArt(IDirect3DDevice9* device){
+    if(!selection && GetTickCount64()>=selectionRetry){
+        selectionRetry=GetTickCount64()+1000;
+        loadSelection(device);
+    }
     constexpr uint32_t resources[]{0x3fa16323,0x7149d99e,0x494655ac,0x6d1dea80,0x86496d3f};
     static_assert(std::size(resources)==size_t(Art::Count));
     for(size_t i=0;i<art.size();++i)
         if(!art[i])art[i].Attach(loadGalaxyMapTexture(resources[i]));
 }
 void sprite(IDirect3DDevice9* device,Art key,float x,float y,float width,float height,DWORD color,float angle=0.f){
-    const auto& texture=art[size_t(key)];
+    const auto& texture=key==Art::Selection?selection:art[size_t(key)];
     if(!texture)return;
     const float c=std::cos(angle),s=std::sin(angle);
     const auto corner=[&](float u,float v){
@@ -111,6 +137,12 @@ void drawExpeditions(IDirect3DDevice9* device,const Camera& camera,const std::ve
     }
 }
 }
+galaxy_stage::MapPoint project(const Camera& camera,const Galaxy& galaxy,float width,float height){
+    return center(camera,galaxy,width,height);
+}
+galaxy_stage::MapPoint project(const Camera& camera,const Star& star,float width,float height){
+    return screen(camera,star.x,star.y,width,height);
+}
 std::optional<unsigned> pick(const Camera& camera,float x,float y,float width,float height,const std::vector<Galaxy>& galaxies){
     if(width<=0 || height<=0)return {};
     std::optional<unsigned> result;
@@ -137,13 +169,13 @@ std::optional<unsigned> pickStar(const Camera& camera,float x,float y,float w,fl
 }
 static void drawMap(IDirect3DDevice9* device,const Camera& camera,const std::vector<Galaxy>& galaxies,
                     const std::vector<Star>& stars,unsigned selected,std::optional<Contact> contact,
-                    const std::vector<Expedition>& expeditions){
+                    const std::vector<Expedition>& expeditions,std::optional<unsigned> hovered){
     if(!device)return;
     D3DVIEWPORT9 viewport{};
     if(FAILED(device->GetViewport(&viewport)) || !viewport.Width || !viewport.Height)return;
     IDirect3DStateBlock9* state=nullptr;
     if(FAILED(device->CreateStateBlock(D3DSBT_ALL,&state)))return;
-    loadArt();
+    loadArt(device);
     device->Clear(0,nullptr,D3DCLEAR_TARGET,D3DCOLOR_XRGB(5,9,29),1.f,0);
     const float scale=float(std::min(viewport.Width,viewport.Height));
     const float w=float(viewport.Width),h=float(viewport.Height);
@@ -264,7 +296,7 @@ static void drawMap(IDirect3DDevice9* device,const Camera& camera,const std::vec
             sprite(device,type,px,py,size,size,0xff000000|star.color);
             if(i==selected){
                 sprite(device,Art::Shine,px,py,size*1.28f,size*1.28f,0xd9c6eaff);
-                sprite(device,Art::Ring,px,py,size*.56f,size*.56f,0xd5ceeaff);
+                sprite(device,Art::Ring,px,py,scale*.073f,scale*.073f,0xffffc34b);
             }
         }
     }else{
@@ -276,10 +308,19 @@ static void drawMap(IDirect3DDevice9* device,const Camera& camera,const std::vec
             sprite(device,Art::Arms,x,y,size*1.28f,size*galaxy.place.flatten,
                 (opacity<<24)|galaxy.place.tint,galaxy.place.angle);
             if(i==selected){
-                sprite(device,Art::Ring,x,y,size*.53f,size*.53f,0xabcceeff);
+                if(selection)sprite(device,Art::Selection,x,y,scale*64/639,scale*64/639,0xffffffff);
+                else sprite(device,Art::Ring,x,y,scale*.073f,scale*.073f,0xffffc34b);
                 sprite(device,Art::Shine,x,y,size*.29f,size*.29f,0xd4dff3ff);
             }
         }
+    }
+    // The map fills the viewport even when the fixed-aspect HUD has side margins.
+    if(hovered && *hovered!=selected){
+        const auto highlight=[&](Center p){
+            sprite(device,Art::Ring,p.x,p.y,scale*.059f,scale*.059f,0xff59edff);
+        };
+        if(*hovered<galaxies.size())highlight(project(camera,galaxies[*hovered],w,h));
+        else if(galaxies.empty() && *hovered<stars.size())highlight(project(camera,stars[*hovered],w,h));
     }
     if(contact && contact->first<stars.size() && contact->second<stars.size()){
         const auto& a=stars[contact->first];
@@ -309,12 +350,12 @@ static void drawMap(IDirect3DDevice9* device,const Camera& camera,const std::vec
     drawExpeditions(device,camera,stars,expeditions,w,h);
     state->Apply();state->Release();
 }
-void draw(IDirect3DDevice9* device,const Camera& camera,const std::vector<Galaxy>& galaxies,unsigned selected){
-    drawMap(device,camera,galaxies,{},selected,{},{});
+void draw(IDirect3DDevice9* device,const Camera& camera,const std::vector<Galaxy>& galaxies,unsigned selected,std::optional<unsigned> hovered){
+    drawMap(device,camera,galaxies,{},selected,{},{},hovered);
 }
 void drawStars(IDirect3DDevice9* device,const Camera& camera,const std::vector<Star>& stars,unsigned selected,
-               std::optional<Contact> contact,const std::vector<Expedition>& expeditions){
-    drawMap(device,camera,{},stars,selected,contact,expeditions);
+               std::optional<Contact> contact,const std::vector<Expedition>& expeditions,std::optional<unsigned> hovered){
+    drawMap(device,camera,{},stars,selected,contact,expeditions,hovered);
 }
-void release(){art={};}
+void release(){art={};selection.Reset();selectionRetry=0;}
 }

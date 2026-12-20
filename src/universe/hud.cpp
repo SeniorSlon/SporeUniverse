@@ -170,6 +170,7 @@ void refresh(SpaceContext context){
     auto* record=selectedRecord();
     const World* stored=selectedWorld();
     const bool map=context==SpaceContext::Galaxy;
+    view.map=map && !viewingColony;
     const World local=record && !stored?snapshot(*record):World{};
     const World* world=stored?stored:(record?&local:nullptr);
     previousContext=context;
@@ -282,6 +283,7 @@ void refresh(SpaceContext context){
         allow(UniverseAction::AddWater,canScore && world->water<1.f);
     }
     allow(UniverseAction::Observe,map || (!surface && landable));
+    allow(UniverseAction::MapMedallion,view.map);
     view.observe=universeOpen?L"Назад к звёздам":map?L"Во Вселенную":landable?L"К поверхности":L"";
     allow(UniverseAction::Summary,map);
     if(viewingColony)view.observe.clear();
@@ -311,10 +313,8 @@ void refresh(SpaceContext context){
     allow(UniverseAction::Seed,canEdit && !terraforming && species.instanceID && canIntroduce(*world,false));
     allow(UniverseAction::ObserveOcean,!map && !surface && !terraforming && world &&
         world->lineage.stage!=evolution::Stage::Cell && selection::leader(world->ecosystem,true));
-    unsigned space=0;
     const World* selfSufficient=nullptr;
     for(const auto& [key,catalogued]:worldsByPlanetId){
-        space+=unsigned(catalogued.population.count && catalogued.lineage.stage==evolution::Stage::Space);
         if(evolution::independentColony(catalogued.lineage,catalogued.playerFounded))selfSufficient=&catalogued;
     }
     allow(UniverseAction::Play,!saveBlocked);
@@ -418,14 +418,18 @@ void refresh(SpaceContext context){
     if(liftDeadline)view.outcome=leaveAfterLift?L"Вселенная сохранена. Выходим на орбиту…":L"Возвращаемся на орбиту…";
     if(map)view.climate=L"WASD или ПКМ — обзор · Колесо — масштаб";
     if(universeOpen)view.outcome=L"Приблизь галактику колёсиком или выбери её и нажми Enter.";
-    else if(map && !regionalNotice.empty())view.outcome=regionalNotice;
+    else if(map && !regionalNotice.empty())view.actionStatus=regionalNotice;
     else if(map)
         if(const auto link=regionalContact(activeGalaxy))
-            view.outcome=L"Обмен исследованиями · "+worldsByPlanetId.at(link->first).name+L" и "+worldsByPlanetId.at(link->second).name+L".";
+            view.actionStatus=L"Обмен исследованиями · "+worldsByPlanetId.at(link->first).name+L" и "+worldsByPlanetId.at(link->second).name+L".";
+    if(view.map && !universeOpen){
+        view.location=L"Звёзд на карте: "+std::to_wstring(nearbyStars.size());
+        view.species=L"Колесо — масштаб";
+    }
     if(!map && landable && world)view.milestone=planetGoal(*world);
     else if(!record || map)view.milestone=selfSufficient?L"Самостоятельная жизнь. Потомки с "+
         selfSufficient->name+L" основали колонию.":L"Посей жизнь и помоги её потомкам заселить другой мир.";
-    if(universeOpen)view.species=L"Космических миров: "+std::to_wstring(space);
+    if(universeOpen)view.species=L"Известные космические расы: "+std::to_wstring(knownSpaceSpecies(worldsByPlanetId));
     if(record && !surface && record->mType==Simulator::PlanetType::GasGiant){
         view.climate=L"Газовый гигант";
         view.species.clear();
@@ -476,6 +480,8 @@ void refresh(SpaceContext context){
         else if(surface && borrowedSurface && !liftDeadline)view.milestone=notice;
         else if(!liftDeadline)view.outcome=notice;
     }
+    if(view.map && (saveBlocked || !notice.empty()))
+        view.actionStatus=view.outcome;
     if(terraforming && record && notice.empty()){
         if(!terra)view.milestone=L"Посох Жизни пока недоступен. Повторите после загрузки планеты.";
         else if(!staffAvailable)view.milestone=L"Для Посоха Жизни нужен расчёт T-уровня. Проверьте версию Spore.";
@@ -536,6 +542,7 @@ void refresh(SpaceContext context){
         const auto id=universeOpen && universeSelection<galaxies.size()?galaxies[universeSelection].root:activeGalaxy;
         const auto* star=!universeOpen && starIndex<nearbyStars.size()?nearbyStars[starIndex].get():nullptr;
         view.details=mapSummary(id,star);
+        view.details+=L"\n\nВся кампания · "+view.milestone;
     }
 }
 Orbit layout(float width,float height){

@@ -1,5 +1,5 @@
 #include "season_view.h"
-#include "season_course.h"
+#include "universe/map_hud.h"
 #include "fauna.h"
 #include "planet_flight.h"
 #include "space_skin.h"
@@ -26,7 +26,6 @@ using season::Voyage;
 using planet_flight::Flight;
 using planet_flight::Phase;
 
-constexpr int canvasWidth=int(season_course::width),canvasHeight=int(season_course::height);
 constexpr COLORREF frame=RGB(54,100,113), panel=RGB(15,30,42), shade=RGB(24,47,59);
 constexpr COLORREF ink=RGB(243,251,248), pale=RGB(188,225,230), gold=RGB(252,223,145);
 constexpr COLORREF accent=RGB(68,167,148), coral=RGB(247,165,112);
@@ -34,27 +33,12 @@ constexpr COLORREF regionColor[]={RGB(107,191,231),RGB(103,204,153),RGB(205,244,
 constexpr Region sites[]={Region::Delta,Region::Terrace,Region::Ridge,Region::Basin};
 constexpr const wchar_t* regionShort[]={L"Дельта",L"Терраса",L"Ледник",L"Чаша"};
 
-struct Rect {
-    int x,y,w,h;
-    bool contains(ScreenPoint point) const {
-        return point.x>=x && point.y>=y && point.x<x+w && point.y<y+h;
-    }
-};
-struct Layout {
-    float scale,x,y;
-    explicit Layout(const Orbit& camera):
-        scale(std::max(.05f,std::min(camera.width/canvasWidth,camera.height/canvasHeight))),
-        x((camera.width-canvasWidth*scale)*.5f),y((camera.height-canvasHeight*scale)*.5f){}
-    ScreenPoint local(ScreenPoint p) const {return {(p.x-x)/scale,(p.y-y)/scale};}
-    ScreenPoint display(ScreenPoint p) const {return {p.x*scale+x,p.y*scale+y};}
-};
-
 struct Canvas {
     HDC dc=CreateCompatibleDC(nullptr);
     HBITMAP bitmap=nullptr;
     HGDIOBJ original=nullptr;
     unsigned* data=nullptr;
-    HFONT fonts[5]{};
+    HFONT fonts[5]{},mapFonts[3]{};
     Canvas(){
         if(!dc)return;
         BITMAPINFO info{};
@@ -72,8 +56,13 @@ struct Canvas {
         for(int i=0;i<5;i++)
             fonts[i]=CreateFontW(-sizes[i],0,0,0,i>1?670:500,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,
                                  ANTIALIASED_QUALITY,0,L"Segoe UI");
+        constexpr int mapSizes[]={15,16,20};
+        for(int i=0;i<3;++i)
+            mapFonts[i]=CreateFontW(-mapSizes[i],0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,
+                                    ANTIALIASED_QUALITY,0,L"Arial");
     }
     ~Canvas(){
+        for(auto font:mapFonts)if(font)DeleteObject(font);
         if(original)SelectObject(dc,original);
         if(bitmap)DeleteObject(bitmap);
         for(auto font:fonts)if(font)DeleteObject(font);
@@ -123,6 +112,8 @@ struct Canvas {
 Canvas* canvas=nullptr;
 IDirect3DTexture9* texture=nullptr;
 IDirect3DTexture9* nativeSkin=nullptr;
+MapSheet mapSheet;
+
 IDirect3DTexture9* stevePortrait=nullptr;
 IDirect3DTexture9* captainPortrait=nullptr;
 bool prologueArtAttempted=false;
@@ -1626,7 +1617,6 @@ bool drawSolarHud(IDirect3DDevice9* d,const Orbit& orbit,const wchar_t* goal,con
     return drawOverlay(d,layout,shot);
 }
 namespace {
-struct UniverseButton { UniverseAction action; Rect bounds; const wchar_t* text; };
 constexpr UniverseButton universeButtons[]{
     {UniverseAction::Toggle,{1021,28,153,27},L"Меню"},
     {UniverseAction::Previous,{864,103,39,31},L"‹"},
@@ -1725,71 +1715,317 @@ void enamel(Canvas& c,Rect r,int radius,COLORREF rim,COLORREF light,COLORREF dee
     }
     SelectObject(c.dc,brush);
 }
-void pauseChoice(Canvas& c,const UniverseView& view,const UniverseButton& choice,bool primary){
-    using Action=UniverseAction;
-    const auto action=choice.action;
-    const bool hot=view.hovered==action;
-    auto r=choice.bounds;
-    if(hot && view.pressed==action)r.y+=2;
-    const bool bright=hot || primary;
-    const auto edge=hot?gold:bright?RGB(146,241,255):RGB(103,163,197);
-    enamel(c,{r.x-2,r.y-2,r.w+4,r.h+5},24,RGB(5,19,35),RGB(117,174,199),RGB(8,29,53));
-    enamel(c,r,22,edge,bright?RGB(71,220,236):RGB(56,110,149),bright?RGB(3,99,119):RGB(6,32,61));
-    const int x=r.x+24,y=r.y+22;
-    enamel(c,{x-18,y-18,36,36},18,edge,RGB(39,104,153),RGB(4,22,45));
-    const auto color=hot?gold:ink;
-    if(action==Action::History){
-        c.rounded({x-10,y-10,21,21},RGB(13,45,76),color,21);
-        c.path({{x,y-6},{x,y},{x+5,y+3}},2,color);
-    }else if(action==Action::PlanetInventory){
-        c.rounded({x-8,y-8,17,17},RGB(74,172,170),color,17);
-        c.path({{x-10,y},{x-13,y+5},{x-8,y+6},{x+11,y-2},{x+12,y-5},{x+9,y-5}},2,color);
-    }else if(action==Action::LeaveStage && view.overlay==UniverseOverlay::Menu){
-        c.path({{x+1,y-9},{x-8,y-9},{x-8,y+9},{x+1,y+9}},3,coral);
-        c.path({{x-2,y},{x+10,y}},3,coral);
-        c.path({{x+5,y-5},{x+10,y},{x+5,y+5}},3,coral);
-    }else if(action==Action::Toggle){
-        if(view.overlay==UniverseOverlay::ConfirmExit){
-            c.path({{x-6,y-6},{x+6,y+6}},3,coral);
-            c.path({{x+6,y-6},{x-6,y+6}},3,coral);
-        }else c.shape({{x-5,y-9},{x+9,y},{x-5,y+9}},RGB(159,249,89),color);
-    }else if(view.overlay==UniverseOverlay::ExitFailed || view.overlay==UniverseOverlay::SaveFailed){
-        c.path({{x+8,y+2},{x+5,y+7},{x-3,y+8},{x-8,y+3},{x-7,y-5},{x,y-9},{x+7,y-5}},3,gold);
-        c.shape({{x+8,y-10},{x+9,y-1},{x,y-2}},gold,gold);
-    }else{
-        c.path({{x-8,y},{x-2,y+6},{x+9,y-7}},4,view.readOnly?coral:RGB(155,251,117));
+void mapText(Canvas& c,Rect r,const std::wstring& text,int font){
+    auto old=SelectObject(c.dc,c.mapFonts[font]?c.mapFonts[font]:c.fonts[font]);
+    auto draw=[&](int dx,int dy){
+        RECT bounds{r.x+dx,r.y+dy,r.x+r.w+dx,r.y+r.h+dy};
+        DrawTextW(c.dc,text.c_str(),-1,&bounds,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
+    };
+    SetTextColor(c.dc,RGB(1,5,11));
+    for(int dx=-2;dx<=2;++dx)for(int dy=-2;dy<=2;++dy)
+        if(dx*dx+dy*dy<=4)draw(dx,dy);
+    SetTextColor(c.dc,RGB(255,255,255));
+    draw(0,0);
+    SelectObject(c.dc,old);
+}
+void drawMapMarker(Canvas& c,ScreenPoint point,const std::wstring& name,bool chosen,bool showLabel){
+    if(name.empty() || !showLabel)return;
+    const bool outside=point.x<0 || point.x>=mapWidth || point.y<0 || point.y>=mapHeight;
+    if(outside && chosen)return;
+    const int x=outside?mapWidth/2:int(point.x),y=outside?0:int(point.y);
+    const int width=std::clamp(int(name.size())*9+23,87,265);
+    const int left=std::clamp(x+11-width/2,4,mapWidth-width-4);
+    const bool above=y>140;
+    const int top=above?y-68:std::max(76,y+44);
+    if(chosen && mapSheet.pixels && above && left==x+11-width/2){
+        GdiFlush();
+        for(int row=0;row<50;++row)for(int col=0;col<width;++col){
+            const int sx=col<14?397+col:col>=width-14?484+col-width:420;
+            int source=row>=20 && std::abs(col-width/2)<11?440+col-width/2:sx;
+            if(row>=24 && (std::abs(col-width/2)>=11 || (row>=39 && source<432+ (49-row)/3)))continue;
+            if(row>=4 && row<20 && col>=12 && col<width-12)source=408;
+            const auto pixel=mapSheet.sample(source,310+row);
+            if((pixel>>16&255)>15)c.data[(top+row)*canvasWidth+left+col]=pixel;
+        }
+        mapText(c,{left+4,top+2,width-8,19},name,0);
+        return;
     }
-    c.label({r.x+44,r.y+10,r.w-70,26},choice.text,2,color,false,true);
+    const auto color=chosen?RGB(255,202,54):RGB(102,235,255);
+    if(!outside){
+        const int base=std::clamp(x+12,left+8,left+width-8);
+        const int edge=top+(above?22:0);
+        c.shape({{base-5,edge},{x,y+(above?-20:20)},{base+5,edge}},shade,color);
+    }
+    enamel(c,{left,top,width,23},11,color,chosen?RGB(137,97,14):RGB(35,126,158),shade);
+    mapText(c,{left+4,top+3,width-8,19},name,0);
+}
+void drawMapFrame(Canvas& c,const UniverseView& view){
+    GdiFlush();
+    const auto* edge=mapSheet.edge(view.universe);
+    for(int x=0;x<mapWidth;++x){
+        const int sx=MapSheet::dockSource(x,view.universe);
+        for(int y=edge[x];y<mapHeight;++y){
+            const int offset=mapSheet.universeEdge[sx]-edge[x];
+            const int sy=y+offset*(mapHeight-y)/(mapHeight-edge[x]);
+            c.data[y*canvasWidth+x]=mapSheet.sample(sx,sy);
+        }
+    }
+    // Only the plaque, counters and circular controls are sampled. Keep the sky and live values out.
+    const auto counts=mapCounterBounds(view);
+    for(int y=6;y<70;++y)for(int start:{10,counts.x})for(int dest=start;dest<(start==10?275:1129);++dest){
+        const int x=dest<counts.x || dest>=825?dest:std::min(824,807+dest-counts.x);
+        const bool navigator=(x-42)*(x-42)+(y-38)*(y-38)<=32*32 ||
+            (x>=42 && (x-std::min(x,250))*(x-std::min(x,250))+(y-37)*(y-37)<=24*24);
+        const int u=x-std::clamp(x,828,1005),v=y-std::clamp(y,30,40);
+        const int dx=x-(x<1081?1057:1106),dy=y-34;
+        if(!navigator && u*u+v*v>21*21 && dx*dx+dy*dy>21*21)continue;
+        int sx=x;
+        if(x>=120 && x<223 && y>=21 && y<=50)sx=116;
+        if(x>=825 && x<1009 && y>=14 && y<=55)sx=822;
+        c.data[y*canvasWidth+dest]=mapSheet.sample(sx,y);
+    }
+}
+void mapPlayIcon(Canvas& c){
+    // Retain the glass socket and reuse the forward arrow from the navigator.
+    for(int y=-12;y<=12;++y)for(int x=-10;x<=10;++x){
+        const auto arrow=mapSheet.sample(246+x,35+y);
+        auto& pixel=c.data[(606+y)*canvasWidth+37+x];
+        if(std::abs(x)<=8 && std::abs(y)<=10)pixel=mapSheet.sample(37,606+y);
+        if((arrow>>16&255)>40)pixel=arrow;
+    }
+}
+void mapActionState(Canvas& c,UniverseAction action,Rect r,bool enabled,bool hot,bool pressed){
+    using A=UniverseAction;
+    const bool large=mapLarge(action);
+    const bool original=action==A::Scale;
+    if(!original && enabled && !hot)return;
+    GdiFlush();
+    const auto socket=mapFace(action,r);
+    if(enabled && (action==A::Previous || action==A::Next)){
+        // Leave the highlights on the glass navigator untouched.
+        for(int y=24;y<=46;++y)for(int x=socket.cx-10;x<=socket.cx+10;++x){
+            auto& pixel=c.data[y*canvasWidth+x];
+            if((pixel>>16&255)<60)continue;
+            const auto tint=[&](int shift,unsigned target){
+                const unsigned value=pixel>>shift&255;
+                return ((value+target)/2)<<shift;
+            };
+            pixel=pressed?tint(16,210)|tint(8,128)|tint(0,30):tint(16,255)|tint(8,220)|tint(0,80);
+        }
+        return;
+    }
+    for(int y=r.y;y<r.y+r.h;++y)for(int x=r.x;x<r.x+r.w;++x){
+        auto& pixel=c.data[y*canvasWidth+x];
+        const float distance=std::sqrt(socket.squaredDistance({float(x),float(y)}));
+        const bool face=(!large || y<591) && distance<1.14f;
+        if(face && original && (!enabled || !hot) && distance>.82f){
+            // The supplied Open socket is already selected. Borrow only the idle rim.
+            const unsigned idle=mapSheet.sample(x+188,y+1);
+            const float mix=std::clamp(std::min((distance-.82f)*15,(1.14f-distance)*18),0.f,1.f);
+            const auto blend=[&](int shift){
+                return unsigned((idle>>shift&255)*mix+(pixel>>shift&255)*(1-mix))<<shift;
+            };
+            pixel=blend(16)|blend(8)|blend(0);
+        }
+        if(face && enabled && hot && !original){
+            const float delta=std::abs(distance-1)*socket.ry;
+            const float glow=std::clamp(1.f-delta/6,0.f,1.f);
+            const float core=std::clamp(1.8f-delta,0.f,1.f);
+            const auto channel=[&](int shift,float goldValue,float bright){
+                const float base=float(pixel>>shift&255);
+                const float lit=base+(goldValue-base)*glow*glow;
+                return unsigned(lit+(bright-lit)*core)<<shift;
+            };
+            pixel=channel(16,255,255)|channel(8,115,235)|channel(0,0,65);
+        }
+        if(!face && !(large && y>=591))continue;
+        if(!enabled){
+            const unsigned gray=((pixel>>16&255)+(pixel>>8&255)+(pixel&255))/5;
+            pixel=(gray<<16)|(gray<<8)|(gray+20);
+        }else if(pressed)pixel=((pixel&0xfcfcfc)>>2)*3;
+    }
+}
+void mapPlaque(Canvas& c,int left,int top,int width){
+    GdiFlush();
+    for(int y=0;y<48;++y)for(int x=0;x<width;++x){
+        const int edge=std::min(x,width-1-x);
+        const auto pixel=mapSheet.sample(edge<((y<10 || y>37)?24:16)?273-edge:116,13+y);
+        if((pixel&255)>40)c.data[(top+y)*canvasWidth+left+x]=pixel;
+    }
+}
+void drawMapBack(Canvas& c,Rect r,bool hot,bool pressed){
+    mapPlaque(c,r.x,r.y,r.w);
+    for(int y=0;y<24;++y)for(int x=0;x<20;++x){
+        const auto pixel=mapSheet.sample(85+x,24+y);
+        if((pixel>>16&255)>55)c.data[(r.y+y+12)*canvasWidth+r.x+14+x]=pixel;
+    }
+    mapText(c,{r.x+33,r.y+12,r.w-42,25},L"Назад",2);
+    if(!hot)return;
+    GdiFlush();
+    for(int y=r.y;y<r.y+r.h;++y)for(int x=r.x;x<r.x+r.w;++x){
+        auto& pixel=c.data[y*canvasWidth+x];
+        const int dx=x-std::clamp(x,r.x+24,r.x+r.w-24),dy=y-r.y-24;
+        const int distanceSquared=dx*dx+dy*dy;
+        // Outside the glass capsule the pixel belongs to the dock underneath.
+        if(!pixel || distanceSquared>24*24)continue;
+        if(pressed)pixel=((pixel&0xfcfcfc)>>2)*3;
+        else{
+            if(distanceSquared>=21*21){
+                const unsigned light=pixel&255;
+                pixel=(light<<16)|((light*4/5)<<8)|(light/4);
+            }
+        }
+    }
+}
+// Downsample only the dock. The marker and its label stay in the map's projection.
+void compactDock(Canvas& c,std::vector<unsigned>& background){
+    GdiFlush();
+    for(int y=dockTop;y<mapHeight;++y)for(int x=0;x<mapWidth;++x){
+        const auto p=dockPoint({float(x)+.5f,float(y)+.5f});
+        if(p.y<dockTop+.5f)continue;
+        const float sx=std::max(0.f,p.x-.5f),sy=p.y-.5f;
+        const int x0=int(sx),y0=int(sy);
+        const auto* row=c.data+y0*canvasWidth;
+        const auto* next=y0+1<mapHeight?row+canvasWidth:row;
+        const unsigned a=row[x0],b=row[x0+1],d=next[x0],e=next[x0+1];
+        if(!(a|b|d|e))continue;
+        const float u=sx-x0,v=sy-y0;
+        const auto channel=[&](int shift){
+            const auto component=[&](unsigned pixel){return float(pixel>>shift&255);};
+            return unsigned(.5f+(1-v)*((1-u)*component(a)+u*component(b))+
+                            v*((1-u)*component(d)+u*component(e)))<<shift;
+        };
+        background[(y-dockTop)*canvasWidth+x]=channel(16)|channel(8)|channel(0);
+    }
+    std::copy(background.begin(),background.end(),c.data+dockTop*canvasWidth);
+}
+void mapHint(Canvas& c,Rect box,const wchar_t* text){
+    GdiFlush();
+    auto old=SelectObject(c.dc,c.mapFonts[1]?c.mapFonts[1]:c.fonts[1]);
+    RECT size{};
+    DrawTextW(c.dc,text,-1,&size,DT_CALCRECT|DT_SINGLELINE|DT_NOPREFIX);
+    SelectObject(c.dc,old);
+    const int width=std::clamp(int(size.right)+42,140,mapWidth-16);
+    const int left=std::clamp(box.x+box.w/2-width/2,8,mapWidth-width-8);
+    const int top=box.y+6;
+    mapPlaque(c,left,top,width);
+    mapText(c,{left+12,top+14,width-24,23},text,1);
+}
+// Keep the navigator's glass highlights at their original thickness on tall dialogs.
+void glassPanel(Canvas& c,Rect r,bool hot=false,bool pressed=false){
+    GdiFlush();
+    constexpr int cap=22;
+    for(int y=0;y<r.h;++y){
+        const int row=y<cap?y:y>=r.h-cap?48-r.h+y:24;
+        for(int x=0;x<r.w;++x){
+            const int edge=std::min(x,r.w-1-x);
+            const int dx=std::max(0,cap-edge),dy=std::max(0,cap-std::min(y,r.h-1-y));
+            const float inset=cap-std::sqrt(float(dx*dx+dy*dy));
+            if(inset<0)continue;
+            const unsigned base=mapSheet.pixels?mapSheet.sample(edge<((row<10 || row>37)?24:16)?273-edge:116,13+row):0x103656;
+            auto& dst=c.data[(r.y+y)*canvasWidth+r.x+x];
+            const float rim=std::clamp(2.5f-inset,0.f,1.f);
+            const float alpha=std::min(1.f,inset+.5f);
+            const unsigned light=hot?0xffc432:0x92dcff;
+            const auto channel=[&](int shift){
+                const float glass=float(base>>shift&255)*(pressed?.65f:1.f);
+                const float color=glass+(float(light>>shift&255)-glass)*rim*(hot?1.f:mapSheet.pixels?.12f:.8f);
+                return unsigned(color*alpha+float(dst>>shift&255)*(1-alpha))<<shift;
+            };
+            dst=channel(16)|channel(8)|channel(0);
+        }
+    }
+}
+template<class Control>
+void drawMapHud(Canvas& c,const UniverseView& view,const Layout& layout,Control control){
+    using A=UniverseAction;
+    const auto selected=layout.local(view.chosen.point),hover=layout.local(view.preview.point);
+    const bool close=!view.preview.name.empty() && std::abs(selected.x-hover.x)<260 && std::abs(selected.y-hover.y)<130;
+    drawMapMarker(c,selected,view.chosen.name,true,!close);
+    drawMapMarker(c,hover,view.preview.name,false,true);
+    const bool art=mapSheet.pixels;
+    const auto counts=mapCounterBounds(view);
+    static std::vector<unsigned> background;
+    if(art){
+        GdiFlush();
+        auto* bottom=c.data+dockTop*canvasWidth;
+        auto* end=c.data+mapHeight*canvasWidth;
+        background.assign(bottom,end);
+        std::fill(bottom,end,0u);
+        drawMapFrame(c,view);
+    }
+    else{metal(c,mapName);metal(c,counts);}
+    mapText(c,{114,23,114,27},view.title,2);
+    mapText(c,{counts.x+10,14,counts.w-20,22},view.location,1);
+    mapText(c,{counts.x+10,37,counts.w-20,22},view.species,1);
+    for(const auto& b:mapButtons){
+        if(!view.shows(b.action) || (!art && b.action==A::MapMedallion))continue;
+        const auto a=b.action;
+        const bool enabled=view.enabled[size_t(a)],hot=view.hovered==a;
+        const auto r=mapBounds(b,view.universe);
+        const auto label=a==A::Scale?view.scale.c_str():a==A::SaveCampaign?L"Зап.":a==A::Toggle?L"Меню":
+            a==A::Play?(view.playing?L"Ⅱ":L"▶"):b.text;
+        const auto face=mapLarge(a)?Rect{r.x,591,r.w,33}:r;
+        if(art){
+            if(a==A::Play && !view.playing)mapPlayIcon(c);
+            if(a==A::Observe)drawMapBack(c,r,hot,hot && view.pressed==a);
+            else mapActionState(c,a,r,enabled,hot,hot && view.pressed==a);
+        }
+        control({a,face,label},enabled);
+    }
+    if(art)compactDock(c,background);
+    if(!view.actionStatus.empty()){
+        const auto r=mapNoticeBounds(view);
+        glassPanel(c,r);
+        const auto old=SelectObject(c.dc,c.fonts[1]);
+        // DT_EDITCONTROL also wraps individual names wider than the notice.
+        constexpr UINT flags=DT_WORDBREAK|DT_EDITCONTROL|DT_NOPREFIX|DT_CENTER;
+        RECT bounds{0,0,r.w-34,0};
+        const auto text=view.actionStatus.c_str();
+        const int height=DrawTextW(c.dc,text,-1,&bounds,DT_CALCRECT|flags);
+        bounds={r.x+17,r.y+std::max(4,(r.h-height)/2),r.x+r.w-17,r.y+r.h-4};
+        SetTextColor(c.dc,ink);
+        DrawTextW(c.dc,text,-1,&bounds,flags);
+        SelectObject(c.dc,old);
+    }
+}
+
+void pauseChoice(Canvas& c,const UniverseView& view,const UniverseButton& choice,bool primary){
+    const bool hot=view.hovered==choice.action;
+    const bool pressed=hot && view.pressed==choice.action;
+    const auto r=choice.bounds;
+    glassPanel(c,r,hot,pressed);
+    mapText(c,{r.x+14,r.y+11+(pressed?2:0),r.w-28,28},choice.text,2);
+    if(primary && mapSheet.pixels){
+        GdiFlush();
+        for(int y=0;y<24;++y)for(int x=0;x<20;++x){
+            const auto pixel=mapSheet.sample(237+x,24+y);
+            if((pixel>>16&255)>55)c.data[(r.y+10+y)*canvasWidth+r.x+18+x]=pixel;
+        }
+    }
 }
 void drawPauseWindow(Canvas& c,const UniverseView& view,const SaveDialog& dialog){
     using Overlay=UniverseOverlay;
     const bool menu=view.overlay==Overlay::Menu;
     const bool inventory=view.enabled[size_t(UniverseAction::PlanetInventory)];
     const bool failed=view.overlay==Overlay::SaveFailed || view.overlay==Overlay::ExitFailed || view.readOnly;
+    const int top=view.overlay==Overlay::Saved?220:124;
     const int bottom=menu?(inventory?451:399):dialog.primary.text?420:294;
-    c.rounded({395,128,410,bottom-120},RGB(3,11,25),RGB(3,11,25),80);
-    enamel(c,{395,124,410,bottom-124},40,RGB(180,226,255),RGB(71,130,167),RGB(4,23,49));
-    enamel(c,{401,130,398,bottom-136},35,RGB(16,45,76),RGB(34,82,119),RGB(6,28,52));
-    const auto rim=failed?coral:RGB(158,225,255);
-    enamel(c,{557,72,86,86},43,rim,RGB(116,183,224),RGB(7,29,51));
-    enamel(c,{563,78,74,74},37,RGB(3,18,39),RGB(65,125,172),RGB(4,14,30));
-    enamel(c,{568,83,64,64},32,rim,RGB(64,153,210),RGB(5,34,74));
-    if(menu){
-        for(int x:{590,604})c.rounded({x,103,7,25},ink,pale,6);
-    }else if(failed)c.label({580,92,40,44},L"!",4,coral,false,true);
-    else if(view.overlay==Overlay::Saved)c.path({{585,114},{596,125},{616,103}},6,RGB(132,246,200));
-    else{
-        c.rounded({586,101,29,29},ink,pale,5);
-        c.rounded({593,101,15,10},panel,panel,2);
-        c.rounded({591,117,19,12},RGB(33,107,143),panel,3);
+    glassPanel(c,{395,top,410,bottom-top});
+    if(mapSheet.pixels){
+        // Reuse the pause and save medallions without the surrounding map.
+        for(int y=-20;y<=20;++y)for(int x=-20;x<=20;++x){
+            if(x*x+y*y>400)continue;
+            c.data[(top+y)*canvasWidth+600+x]=menu?mapSheet.sample(37+x,607+y):mapSheet.sample(1057+x,34+y);
+        }
     }
-    c.label({410,163,380,36},menu?L"Вселенная":dialog.heading,3,ink,false,true);
+    c.label({410,top+32,380,36},menu?L"Вселенная":dialog.heading,3,ink,false,true);
     if(menu){
         for(const auto& choice:universeMenu(inventory))
             if(choice.action!=UniverseAction::PlanetInventory || inventory)
                 pauseChoice(c,view,choice,choice.action==UniverseAction::Toggle);
     }else{
-        c.label({447,215,306,80},dialog.message,2,failed?gold:ink,true,true);
+        c.label({447,top+73,306,96},dialog.message,2,failed?gold:ink,true,true);
         if(dialog.primary.text)pauseChoice(c,view,dialog.primary,!view.readOnly);
         if(dialog.secondary)pauseChoice(c,view,*dialog.secondary,view.readOnly);
     }
@@ -1821,7 +2057,7 @@ constexpr UniverseButton planetButtons[]{
     {UniverseAction::Toggle,{864,566,145,30},L"Отмена"},
     {UniverseAction::CommitPlanet,{1021,566,145,30},L"Создать"}
 };
-constexpr UniverseButton closeSummary{UniverseAction::Toggle,{510,470,180,33},L"Закрыть"};
+
 constexpr UniverseButton inventoryNavigation[]{
     {UniverseAction::Previous,{330,523,85,33},L"‹"},
     {UniverseAction::InventoryCancelPreview,{330,523,129,33},L"Сбросить"},
@@ -1862,8 +2098,17 @@ const wchar_t* controlHint(const UniverseView& view,const UniverseButton& button
         }
     }
     switch(button.action){
-    case A::Previous:return view.overlay==UniverseOverlay::PlanetInventory?L"Предыдущая страница":L"Предыдущий объект";
-    case A::Next:return view.overlay==UniverseOverlay::PlanetInventory?L"Следующая страница":L"Следующий объект";
+    case A::Scale:return view.map?L"Вход — Enter · Обзор — WASD или ПКМ · Масштаб — колесо":nullptr;
+    case A::Summary:return L"Сводка об известных мирах и их обитателях";
+    case A::MapMedallion:case A::Observe:
+        if(!view.map)return nullptr;
+        return view.universe?L"Назад к звёздам":L"Вернуться во Вселенную";
+    case A::Previous:
+        if(view.map && view.overlay==UniverseOverlay::None)return view.universe?L"Предыдущая галактика":L"Предыдущая звезда";
+        return view.overlay==UniverseOverlay::PlanetInventory?L"Предыдущая страница":L"Предыдущий объект";
+    case A::Next:
+        if(view.map && view.overlay==UniverseOverlay::None)return view.universe?L"Следующая галактика":L"Следующая звезда";
+        return view.overlay==UniverseOverlay::PlanetInventory?L"Следующая страница":L"Следующий объект";
     case A::Cool:return L"Понизить температуру";
     case A::Warm:return L"Повысить температуру";
     case A::ThinAir:return L"Разредить атмосферу";
@@ -1879,10 +2124,12 @@ const wchar_t* controlHint(const UniverseView& view,const UniverseButton& button
     case A::BrushWeaker:return L"Уменьшить силу кисти";
     case A::BrushStronger:return L"Увеличить силу кисти";
     case A::Play:return view.playing?L"Остановить ход времени":L"Возобновить ход времени";
-    case A::SaveCampaign:return L"Записать Вселенную в текущую кампанию";
+    case A::SaveCampaign:return L"Сохранить игру";
     case A::PlanetBuster:return L"Уничтожение потребует подтверждения";
-    case A::NewGalaxy:return L"Создать галактику в этой кампании";
-    case A::Toggle:return view.overlay==UniverseOverlay::None?L"Открыть меню паузы":nullptr;
+    case A::NewGalaxy:return L"Создать новую галактику";
+    case A::Toggle:
+        if(view.overlay!=UniverseOverlay::None)return nullptr;
+        return view.map && view.universe?L"Меню · Esc":L"Открыть меню паузы";
     case A::NamePlanet:return view.title.c_str();
     default:return nullptr;
     }
@@ -1890,7 +2137,7 @@ const wchar_t* controlHint(const UniverseView& view,const UniverseButton& button
 }
 UniverseAction universeHit(const Orbit& orbit,ScreenPoint pointer,const UniverseView& view,PointerQuery query){
     if(view.staffPending)return UniverseAction::Panel;
-    const auto point=Layout(orbit).local(pointer);
+    const auto point=universeLayout(orbit,view).local(pointer);
     if(const auto dialog=saveDialog(view);dialog.heading){
         if(dialog.primary.text && dialog.primary.bounds.contains(point))return dialog.primary.action;
         if(dialog.secondary && dialog.secondary->bounds.contains(point))return dialog.secondary->action;
@@ -1915,7 +2162,7 @@ UniverseAction universeHit(const Orbit& orbit,ScreenPoint pointer,const Universe
         return universePanel.contains(point)?UniverseAction::Panel:UniverseAction::None;
     }
     if(view.overlay==UniverseOverlay::Summary)
-        return closeSummary.bounds.contains(point)?UniverseAction::Toggle:UniverseAction::Panel;
+        return mapHit(point,view,query,mapSheet.edge(view.universe));
     if(view.overlay==UniverseOverlay::PlanetInventory){
         for(const auto& button:inventoryTabs)
             if(inventoryTabVisible(view,button.action) && button.bounds.contains(point))
@@ -1933,6 +2180,7 @@ UniverseAction universeHit(const Orbit& orbit,ScreenPoint pointer,const Universe
         return UniverseAction::Panel;
     }
     if(!view.open)return universeTab.contains(point)?UniverseAction::Toggle:UniverseAction::None;
+    if(view.map)return mapHit(point,view,query,mapSheet.edge(view.universe));
     if(((!view.sceneEvent.empty() || !view.deathReport.empty()) && sceneReport(view.microscope).contains(point)) ||
        (!view.communityStocks[0].empty() && logisticsPanel.contains(point)))return UniverseAction::Panel;
     const auto hit=[&](const auto& buttons,Rect panelBounds){
@@ -1944,13 +2192,24 @@ UniverseAction universeHit(const Orbit& orbit,ScreenPoint pointer,const Universe
 }
 bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& view){
     if(!d || !configureTexture(d))return false;
-    const Layout layout(orbit);
+    if(!mapSheet.pixels && (view.map || view.overlay==UniverseOverlay::Menu || saveDialog(view).heading)){
+        mapSheet.set(loadMapActions());
+        if(mapSheet.pixels)lastUpload=0;
+    }
+    const auto layout=universeLayout(orbit,view);
     std::wstring signature=view.title+L"\n"+view.location+L"\n"+view.system+L"\n"+view.climate+L"\n"+view.species+L"\n"+
         view.wildlifeCensus+L"\n"+view.outcome+L"\n"+view.milestone+L"\n"+view.scale+L"\n"+view.observe+L"\n"+view.section+L"\n"+view.freeCamera+L"\n"+view.details+
         L"\n"+view.sceneEvent+L"\n"+view.deathReport+L"\n"+view.cargo+L"\n"+view.communityStocks[0]+L"\n"+
         view.communityStocks[1]+L"\n"+std::to_wstring(view.cargoStep)+L"\n"+view.actionStatus;
     signature+=wchar_t(1+int(view.hovered));
     signature+=wchar_t(1+int(view.pressed));
+    if(view.map){
+        signature+=L"\nmap";
+        for(const auto* marker:{&view.chosen,&view.preview}){
+            const auto point=layout.local(marker->point);
+            signature+=L"\n"+marker->name+L" "+std::to_wstring(int(point.x))+L" "+std::to_wstring(int(point.y));
+        }
+    }
     signature+=view.onSurface?L'1':L'0';
     signature+=view.selectStarFirst?L'1':L'0';
     signature+=view.galaxyUnavailable+L"\n";
@@ -1991,10 +2250,12 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
             if(down){r.y+=2;r.h-=2;}
             const auto rim=selected?gold:hot?ink:enabled?RGB(115,182,222):RGB(80,103,123);
             const auto top=!enabled?RGB(64,83,101):down?RGB(21,78,114):hot?RGB(60,203,226):RGB(54,119,165);
-            enamel(*canvas,r,r.h/2,rim,top,enabled?RGB(4,38,70):RGB(21,34,48));
+            const bool atlasButton=view.map && view.overlay==UniverseOverlay::None && mapSheet.pixels &&
+                (choice.action!=UniverseAction::Scale || view.universe);
+            if(!atlasButton)enamel(*canvas,r,r.h/2,rim,top,enabled?RGB(4,38,70):RGB(21,34,48));
             if(selected)canvas->path({{r.x+13,r.y+r.h-5},{r.x+r.w-13,r.y+r.h-5}},2,gold);
             const int width=r.w-12;
-            int size=2;
+            int size=view.map && mapLarge(choice.action)?1:2;
             bool clipped=false;
             for(;size>=0;--size){
                 auto old=SelectObject(canvas->dc,canvas->fonts[size]);
@@ -2005,14 +2266,20 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
                 if(!size){clipped=measured.right>width;break;}
             }
             const int height=size==2?24:size==1?20:18;
-            canvas->label({r.x+6,r.y+(r.h-height)/2,width,height},choice.text,size,
+            if(!atlasButton)canvas->label({r.x+6,r.y+(r.h-height)/2,width,height},choice.text,size,
                           selected?gold:enabled?ink:pale,false,true);
             if(hot){
                 hint=controlHint(view,choice,enabled);
                 if(!hint && clipped)hint=choice.text;
                 unavailable=!enabled;
-                const int left=std::clamp(r.x+r.w/2-169,8,canvasWidth-346);
-                hintBox={left,r.y>=78?r.y-70:r.y+r.h+8,338,62};
+                const int left=std::clamp(r.x+r.w/2-169,8,(view.map?mapWidth:canvasWidth)-346);
+                const int top=view.map && mapLarge(choice.action)?436:r.y>=78?r.y-70:r.y+r.h+8;
+                hintBox={left,top,338,62};
+                if(view.map && !view.actionStatus.empty()){
+                    const auto notice=mapNoticeBounds(view);
+                    if(left<notice.x+notice.w && top<notice.y+notice.h && top+hintBox.h>notice.y)
+                        hintBox.y=notice.y-hintBox.h-6;
+                }
             }
         };
         if(view.staffPending){
@@ -2055,9 +2322,11 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
             native(*canvas,{169,620,494,33},plaque);
             canvas->label({175,627,482,22},L"ЛКМ — кисть · ПКМ — вращение · Колесо — масштаб",1,pale,false,true);
         }else if(view.overlay==UniverseOverlay::Summary){
-            workshopPanel(*canvas,{294,111,612,410});
-            canvas->label({321,134,558,33},view.title.c_str(),2,ink);
-            canvas->label({321,181,558,277},view.details.c_str(),1,ink,true);
+            enamel(*canvas,{200,42,800,596},40,pale,RGB(43,90,132),RGB(6,27,47));
+            canvas->label({232,74,52,40},L"✦",3,gold,false,true);
+            canvas->label({298,68,645,23},(view.universe || view.selectStarFirst)?L"СВОДКА ГАЛАКТИКИ":L"СВОДКА СИСТЕМЫ",1,gold);
+            canvas->label({298,92,645,33},view.title.c_str(),2,ink);
+            canvas->label({241,142,718,422},view.details.c_str(),1,ink,true);
             control(closeSummary);
         }else if(view.overlay==UniverseOverlay::PlanetInventory){
             workshopPanel(*canvas,{236,85,728,522});
@@ -2107,6 +2376,8 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
                 view.milestone.c_str(),0,gold,true);
         }else if(!view.open){
             control({UniverseAction::Toggle,universeTab,L"Вселенная"});
+        }else if(view.map){
+            drawMapHud(*canvas,view,layout,control);
         }else if(view.microscope){
             workshopPanel(*canvas,microscopePanel(view));
             canvas->label({875,30,170,21},L"ЖИЗНЬ В ОКЕАНЕ",0,pale);
@@ -2172,7 +2443,9 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
                 }
             }
         }
-        if(hint && *hint){
+        if(hint && *hint && view.map && view.overlay==UniverseOverlay::None && mapSheet.pixels){
+            mapHint(*canvas,hintBox,hint);
+        }else if(hint && *hint){
             canvas->rounded(hintBox,RGB(5,23,43),unavailable?gold:pale,24);
             canvas->label({hintBox.x+12,hintBox.y+9,hintBox.w-24,45},hint,1,unavailable?gold:ink,true,true);
         }
@@ -2248,6 +2521,7 @@ void release(){
     if(nativeSkin)nativeSkin->Release();
     texture=nullptr;
     nativeSkin=nullptr;
+    mapSheet={};
     chrome.clear();
     radioPortrait={};
     delete canvas;
