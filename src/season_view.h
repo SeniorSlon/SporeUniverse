@@ -65,8 +65,10 @@ enum class UniverseAction { None, Toggle, Previous, Next, EditSpecies, Seed, Set
 enum class UniverseOverlay { None, Menu, ConfirmExit, Saving, SavingExit, SaveFailed, ExitFailed, Saved, ConfirmBuster, Summary, PlanetEditor, PlanetInventory };
 enum class InventoryTab { Ecology, Species, Journal, Colonies, Introduce, Library };
 inline constexpr size_t planetInventoryPageSize=6;
+enum class PointerQuery { Activate, Hover };
 struct UniverseView {
-    bool readOnly=false;
+    bool readOnly=false,selectStarFirst=false,onSurface=false;
+    std::wstring galaxyUnavailable;
     UniverseAction hovered=UniverseAction::None,pressed=UniverseAction::None;
     std::wstring saveError;
     std::wstring title, location, system, climate, species, wildlifeCensus, outcome, milestone, scale, observe, section, freeCamera, details;
@@ -95,9 +97,28 @@ struct UniverseView {
     bool open=false, playing=false, universe=false, terraforming=false, microscope=false, staffPending=false;
     int staffProgress=0;
     UniverseOverlay overlay=UniverseOverlay::None;
+
+    UniverseAction resolve(UniverseAction action,PointerQuery query)const{
+        return query==PointerQuery::Hover || enabled[size_t(action)]?action:UniverseAction::Panel;
+    }
+    // Only for the two main HUD panels. Several context actions share one socket.
+    bool shows(UniverseAction action)const{
+        using A=UniverseAction;
+        const bool active=enabled[size_t(action)];
+        if(microscope)return active || (action!=A::Observe && action!=A::EditObserved);
+        switch(action){
+        case A::Observe:return !observe.empty();
+        case A::NewGalaxy:return universe;
+        case A::SowCell:return !universe && active;
+        case A::Play:case A::Scale:case A::Toggle:case A::Previous:case A::Next:case A::SaveCampaign:return true;
+        case A::PlanetBuster:return terraforming;
+        case A::ObserveOcean:return active && !terraforming;
+        default:return active;
+        }
+    }
 };
 bool drawUniverse(IDirect3DDevice9*,const Orbit&,const UniverseView&);
-UniverseAction universeHit(const Orbit&,ScreenPoint,const UniverseView&);
+UniverseAction universeHit(const Orbit&,ScreenPoint,const UniverseView&,PointerQuery=PointerQuery::Activate);
 bool hasNativeSkin();
 void release();
 }

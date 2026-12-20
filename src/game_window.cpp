@@ -14,6 +14,7 @@ namespace {
 HWND canvas=nullptr;bool keys[256]{},edges[256]{};
 bool stageActive=false,menuActive=false,menuPress=false,universePress=false,nativeHistoryPress=false;
 PointerInput input{};
+bool trackingLeave=false;
 #ifdef SPORE_ENTRY_PROBE
 Position menuClick{};
 bool menuClickPending=false;
@@ -80,9 +81,9 @@ LRESULT CALLBACK events(HWND wnd,UINT msg,WPARAM key,LPARAM param,UINT_PTR,DWORD
         input.deltaX+=input.position.x-previous.x;
         input.deltaY+=input.position.y-previous.y;
     }
-    if(move && (stageActive || menuActive)){
+    if(input.inside && !trackingLeave){
         TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,wnd,0};
-        TrackMouseEvent(&track);
+        trackingLeave=TrackMouseEvent(&track)!=FALSE;
     }
  }
  if(leftDown && native_galaxy::pointerDown(input.position.x,input.position.y,input.clientWidth,input.clientHeight)){
@@ -143,10 +144,10 @@ LRESULT CALLBACK events(HWND wnd,UINT msg,WPARAM key,LPARAM param,UINT_PTR,DWORD
     }
     return 0;
  }
- if(msg==WM_MOUSELEAVE)input.inside=false;
+ if(msg==WM_MOUSELEAVE)trackingLeave=input.inside=false;
  if(msg==WM_KILLFOCUS || msg==WM_CANCELMODE){
     resetControls(wnd);
-    input.inside=false;
+    trackingLeave=input.inside=false;
  }
  if(msg==WM_CAPTURECHANGED && (input.dragging || input.leftDown || menuPress || universePress)){
     input.dragging=false;
@@ -165,7 +166,7 @@ LRESULT CALLBACK events(HWND wnd,UINT msg,WPARAM key,LPARAM param,UINT_PTR,DWORD
        (key>='0' && key<='Z') || (key>=VK_LEFT && key<=VK_DOWN) || key==VK_F6))return 0;
  }
  if(stageActive && msg==WM_CHAR){native_galaxy::textInput(wchar_t(key));return 0;}
- if(msg==WM_NCDESTROY){resetControls(wnd);RemoveWindowSubclass(wnd,events,1);canvas=nullptr;input={};}
+ if(msg==WM_NCDESTROY){resetControls(wnd);RemoveWindowSubclass(wnd,events,1);canvas=nullptr;input={};trackingLeave=false;}
  return DefSubclassProc(wnd,msg,key,param);
 }
 BOOL CALLBACK locate(HWND wnd,LPARAM){
@@ -206,7 +207,7 @@ bool takeMenuClick(Position& click){
     return true;
 }
 #endif
-Position pointer(){return input.position;}
+Position pointer(){return trackingLeave && input.inside?input.position:Position{-1.f,-1.f};}
 Position clientSize(){
  RECT bounds{};
  if(canvas && GetClientRect(canvas,&bounds))return {float(bounds.right-bounds.left),float(bounds.bottom-bounds.top)};
@@ -245,6 +246,7 @@ void detach(){
  RemoveWindowSubclass(canvas,events,1);
  canvas=nullptr;
  input={};
+ trackingLeave=false;
 }
 void read(bool (&held)[256],bool (&pressed)[256]){
  for(int i=0;i<256;i++){held[i]=keys[i];pressed[i]=edges[i];edges[i]=false;}
