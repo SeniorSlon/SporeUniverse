@@ -622,11 +622,9 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
         return;
     }
     if(!visible)return;
-    if(view.overlay!=season_view::UniverseOverlay::None){
-        const auto cursor=game_window::pointer();
-        view.hovered=season_view::universeHit(layout(size.x,size.y),{cursor.x,cursor.y},view);
-        view.pressed=pointerHeld;
-    }else view.hovered=view.pressed=UniverseAction::None;
+    const auto cursor=game_window::pointer();
+    view.hovered=season_view::universeHit(layout(size.x,size.y),{cursor.x,cursor.y},view,season_view::PointerQuery::Hover);
+    view.pressed=pointerHeld;
     if(universeOpen){
         galaxy_universe::draw(device,universeCamera,galaxies,unsigned(universeSelection));
     }else if(previousContext==SpaceContext::Galaxy){

@@ -72,6 +72,8 @@ If you're back in orbit, click **К поверхности** (Go to surface). On
 
 ## Save and back up your campaign
 
+Hover over a dimmed button to see why the action is unavailable. A gold line marks the selected brush or tab.
+
 On the **Вселенная** (Universe) map, click **Сохранить** (Save) at the bottom of the right panel. In **Жизнь в океане** (Life in the Ocean), the same button is next to **На орбиту** (Return to orbit). Look for **Вселенная сохранена** (Universe saved). Choose **Меню → В главное меню** (Menu → Main menu), then **Сохранить и выйти** (Save and exit) or **Отмена** (Cancel). Confirm Spore's own save prompt too. If saving fails, follow the message and retry or choose **Продолжить** (Continue). Exiting with saving disabled discards changes. Closing **История** (History) returns to the pause menu.
 
 ![The Save button is at the bottom right of the Universe map panel](assets/readme/universe.png)

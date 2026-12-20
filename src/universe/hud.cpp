@@ -246,6 +246,7 @@ void refresh(SpaceContext context){
         view.location=L"Открыто галактик: "+std::to_wstring(galaxies.size());
         view.title=universeSelection<galaxies.size()?galaxies[universeSelection].name:L"Вселенная";
     }
+    view.onSurface=surface && !universeOpen;
     const bool multiple=universeOpen?galaxies.size()>1:!surface &&
         (map?nearbyStars.size()>1:worlds.size()>1);
     allow(UniverseAction::Previous,multiple);
@@ -295,10 +296,16 @@ void refresh(SpaceContext context){
         allow(UniverseAction::Settlement,!terraforming && !liftDeadline &&
             record && record->mTechLevel>=Simulator::TechLevel::Tribe);
     }
-    allow(UniverseAction::NewGalaxy,universeOpen && !saveBlocked && !galaxyRoots.empty() && galaxies.size()<galaxySaveCapacity);
+    if(universeOpen){
+        if(saveBlocked)view.galaxyUnavailable=L"Запись отключена. Проверьте сохранение кампании.";
+        else if(galaxies.size()>=galaxySaveCapacity)view.galaxyUnavailable=L"Достигнут предел галактик в этой кампании.";
+        else if(galaxyRoots.empty())view.galaxyUnavailable=L"Нет свободных звёзд для новой галактики.";
+        allow(UniverseAction::NewGalaxy,view.galaxyUnavailable.empty());
+    }
     allow(UniverseAction::SaveCampaign,!saveBlocked && !landingTarget && !liftDeadline);
     allow(UniverseAction::SowCell,canEdit && !terraforming && canIntroduce(*world,true));
-    allow(UniverseAction::Scale,!liftDeadline && (universeOpen || !map || starIndex<nearbyStars.size()));
+    view.selectStarFirst=map && !universeOpen && starIndex>=nearbyStars.size();
+    allow(UniverseAction::Scale,!liftDeadline && !view.selectStarFirst);
     view.scale=universeOpen?L"Открыть галактику":surface?L"На орбиту":map?L"Открыть систему":L"К звёздам";
     allow(UniverseAction::EditSpecies,canEdit && !terraforming && canIntroduce(*world,false));
     allow(UniverseAction::Seed,canEdit && !terraforming && species.instanceID && canIntroduce(*world,false));

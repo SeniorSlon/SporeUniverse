@@ -91,9 +91,7 @@ class LineageRun(Run):
         return wait(label, match, timeout)
 
     def hud(self, x, y):
-        # Atlas uses a centered 1200 by 680 design canvas. Run.click uses 960 by 540.
-        scale = min(960 / 1200, 540 / 680)
-        self.click((960 - 1200 * scale) / 2 + x * scale, (540 - 680 * scale) / 2 + y * scale)
+        self.click(x, y, atlas_hud=True)
 
     def event(self, name, action, timeout=40, *, expect_submerged=False):
         trace = AtlasTrace(ATLAS / "galaxy-atlas.tsv")

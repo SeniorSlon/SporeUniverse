@@ -1844,12 +1844,51 @@ constexpr Rect inventoryAction(size_t row,InventoryTab tab){
     return {inventorySpeciesRows(tab)?790:727,inventoryFirstRow+inventoryRowHeight*int(row)+4,143,31};
 }
 constexpr Rect inventoryFind(size_t row){return {659,inventoryFirstRow+inventoryRowHeight*int(row)+4,121,31};}
-void universeOverlayButton(Canvas& canvas,const UniverseButton& button){
-    native(canvas,button.bounds,blueStrip);
-    canvas.label({button.bounds.x,button.bounds.y+7,button.bounds.w,24},button.text,1,ink,false,true);
+const wchar_t* controlHint(const UniverseView& view,const UniverseButton& button,bool enabled){
+    using A=UniverseAction;
+    if(!enabled){
+        switch(button.action){
+        case A::UndoBrush:return L"Сначала сделайте мазок на планете.";
+        case A::CommitPlanet:return L"Введите имя планеты.";
+        case A::Previous:case A::Next:
+            return view.onSurface?L"Для выбора другой планеты вернитесь на орбиту.":L"Других объектов для выбора нет.";
+        case A::NewGalaxy:return view.galaxyUnavailable.c_str();
+        case A::Scale:return view.selectStarFirst?L"Сначала выберите звезду.":L"Дождитесь выхода на орбиту.";
+        case A::InventoryIntroduce:return view.readOnly?L"Запись отключена. Проверьте сохранение кампании.":L"Выберите каменистую планету на орбите.";
+        case A::SaveCampaign:case A::Play:
+            return view.readOnly?L"Запись отключена. Проверьте сохранение кампании.":L"Дождитесь завершения перехода.";
+        case A::PlanetBuster:return L"Эта планета защищена от уничтожения.";
+        default:return L"Дождитесь завершения перехода.";
+        }
+    }
+    switch(button.action){
+    case A::Previous:return view.overlay==UniverseOverlay::PlanetInventory?L"Предыдущая страница":L"Предыдущий объект";
+    case A::Next:return view.overlay==UniverseOverlay::PlanetInventory?L"Следующая страница":L"Следующий объект";
+    case A::Cool:return L"Понизить температуру";
+    case A::Warm:return L"Повысить температуру";
+    case A::ThinAir:return L"Разредить атмосферу";
+    case A::ThickenAir:return L"Уплотнить атмосферу";
+    case A::Drain:return L"Понизить уровень воды";
+    case A::AddWater:return L"Повысить уровень воды";
+    case A::TerrainPrevious:return L"Предыдущий рельеф";
+    case A::TerrainNext:return L"Следующий рельеф";
+    case A::OrbitCloser:return L"Приблизить орбиту";
+    case A::OrbitFarther:return L"Отдалить орбиту";
+    case A::BrushSmaller:return L"Уменьшить радиус кисти";
+    case A::BrushLarger:return L"Увеличить радиус кисти";
+    case A::BrushWeaker:return L"Уменьшить силу кисти";
+    case A::BrushStronger:return L"Увеличить силу кисти";
+    case A::Play:return view.playing?L"Остановить ход времени":L"Возобновить ход времени";
+    case A::SaveCampaign:return L"Записать Вселенную в текущую кампанию";
+    case A::PlanetBuster:return L"Уничтожение потребует подтверждения";
+    case A::NewGalaxy:return L"Создать галактику в этой кампании";
+    case A::Toggle:return view.overlay==UniverseOverlay::None?L"Открыть меню паузы":nullptr;
+    case A::NamePlanet:return view.title.c_str();
+    default:return nullptr;
+    }
 }
 }
-UniverseAction universeHit(const Orbit& orbit,ScreenPoint pointer,const UniverseView& view){
+UniverseAction universeHit(const Orbit& orbit,ScreenPoint pointer,const UniverseView& view,PointerQuery query){
     if(view.staffPending)return UniverseAction::Panel;
     const auto point=Layout(orbit).local(pointer);
     if(const auto dialog=saveDialog(view);dialog.heading){
@@ -1872,14 +1911,15 @@ UniverseAction universeHit(const Orbit& orbit,ScreenPoint pointer,const Universe
     if(view.overlay==UniverseOverlay::PlanetEditor){
         for(const auto& button:planetButtons)
             if(button.bounds.contains(point))
-                return view.enabled[size_t(button.action)]?button.action:UniverseAction::Panel;
+                return view.resolve(button.action,query);
         return universePanel.contains(point)?UniverseAction::Panel:UniverseAction::None;
     }
     if(view.overlay==UniverseOverlay::Summary)
         return closeSummary.bounds.contains(point)?UniverseAction::Toggle:UniverseAction::Panel;
     if(view.overlay==UniverseOverlay::PlanetInventory){
         for(const auto& button:inventoryTabs)
-            if(inventoryTabVisible(view,button.action) && button.bounds.contains(point))return button.action;
+            if(inventoryTabVisible(view,button.action) && button.bounds.contains(point))
+                return button.action==UniverseAction::InventoryIntroduce?view.resolve(button.action,query):button.action;
         for(const auto& button:inventoryNavigation)
             if(view.enabled[size_t(button.action)] && button.bounds.contains(point))return button.action;
         if(view.inventoryTab==InventoryTab::Library && view.enabled[size_t(libraryCreate.action)] &&
@@ -1895,14 +1935,12 @@ UniverseAction universeHit(const Orbit& orbit,ScreenPoint pointer,const Universe
     if(!view.open)return universeTab.contains(point)?UniverseAction::Toggle:UniverseAction::None;
     if(((!view.sceneEvent.empty() || !view.deathReport.empty()) && sceneReport(view.microscope).contains(point)) ||
        (!view.communityStocks[0].empty() && logisticsPanel.contains(point)))return UniverseAction::Panel;
-    if(view.microscope){
-        for(const auto& button:microscopeButtons)
-            if(button.bounds.contains(point) && view.enabled[size_t(button.action)])return button.action;
-        return microscopePanel(view).contains(point)?UniverseAction::Panel:UniverseAction::None;
-    }
-    for(const auto& button:universeButtons)
-        if(button.bounds.contains(point) && view.enabled[size_t(button.action)])return button.action;
-    return universePanel.contains(point)?UniverseAction::Panel:UniverseAction::None;
+    const auto hit=[&](const auto& buttons,Rect panelBounds){
+        for(const auto& button:buttons)
+            if(view.shows(button.action) && button.bounds.contains(point))return view.resolve(button.action,query);
+        return panelBounds.contains(point)?UniverseAction::Panel:UniverseAction::None;
+    };
+    return view.microscope?hit(microscopeButtons,microscopePanel(view)):hit(universeButtons,universePanel);
 }
 bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& view){
     if(!d || !configureTexture(d))return false;
@@ -1913,6 +1951,9 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
         view.communityStocks[1]+L"\n"+std::to_wstring(view.cargoStep)+L"\n"+view.actionStatus;
     signature+=wchar_t(1+int(view.hovered));
     signature+=wchar_t(1+int(view.pressed));
+    signature+=view.onSurface?L'1':L'0';
+    signature+=view.selectStarFirst?L'1':L'0';
+    signature+=view.galaxyUnavailable+L"\n";
     signature+=view.saveError+(view.readOnly?L"1":L"0");
     for(bool enabled:view.enabled)signature+=enabled?L'1':L'0';
     signature+=view.playing?L'1':L'0';
@@ -1940,6 +1981,40 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
     static ULONGLONG universeUpload=0;
     if(!lastUpload || lastUpload!=universeUpload || lastUniverseSignature!=signature){
         canvas->clear();chrome.clear();radioPortrait={};
+        const wchar_t* hint=nullptr;
+        Rect hintBox{};
+        bool unavailable=false;
+        const auto control=[&](const UniverseButton& choice,bool enabled=true,bool selected=false){
+            const bool hot=choice.action==view.hovered;
+            const bool down=hot && enabled && view.pressed==choice.action;
+            auto r=choice.bounds;
+            if(down){r.y+=2;r.h-=2;}
+            const auto rim=selected?gold:hot?ink:enabled?RGB(115,182,222):RGB(80,103,123);
+            const auto top=!enabled?RGB(64,83,101):down?RGB(21,78,114):hot?RGB(60,203,226):RGB(54,119,165);
+            enamel(*canvas,r,r.h/2,rim,top,enabled?RGB(4,38,70):RGB(21,34,48));
+            if(selected)canvas->path({{r.x+13,r.y+r.h-5},{r.x+r.w-13,r.y+r.h-5}},2,gold);
+            const int width=r.w-12;
+            int size=2;
+            bool clipped=false;
+            for(;size>=0;--size){
+                auto old=SelectObject(canvas->dc,canvas->fonts[size]);
+                RECT measured{};
+                DrawTextW(canvas->dc,choice.text,-1,&measured,DT_CALCRECT|DT_SINGLELINE|DT_NOPREFIX);
+                SelectObject(canvas->dc,old);
+                if(measured.right<=width && measured.bottom<=r.h-4)break;
+                if(!size){clipped=measured.right>width;break;}
+            }
+            const int height=size==2?24:size==1?20:18;
+            canvas->label({r.x+6,r.y+(r.h-height)/2,width,height},choice.text,size,
+                          selected?gold:enabled?ink:pale,false,true);
+            if(hot){
+                hint=controlHint(view,choice,enabled);
+                if(!hint && clipped)hint=choice.text;
+                unavailable=!enabled;
+                const int left=std::clamp(r.x+r.w/2-169,8,canvasWidth-346);
+                hintBox={left,r.y>=78?r.y-70:r.y+r.h+8,338,62};
+            }
+        };
         if(view.staffPending){
             workshopPanel(*canvas,staffPanel);
             canvas->label({875,31,289,24},L"ПОСОХ ЖИЗНИ",1,gold);
@@ -1958,7 +2033,7 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
             workshopPanel(*canvas,{417,144,366,245});
             canvas->label({440,166,320,28},view.title.c_str(),2,ink,false,true);
             canvas->label({440,207,320,43},L"Планета и вся жизнь на ней исчезнут.",0,ink,true,true);
-            for(const auto& button:busterMenu)universeOverlayButton(*canvas,button);
+            for(const auto& button:busterMenu)control(button);
         }else if(view.overlay==UniverseOverlay::PlanetEditor){
             workshopPanel(*canvas,universePanel);
             canvas->label({864,31,302,26},L"РЕДАКТОР ПЛАНЕТЫ",1,gold);
@@ -1972,12 +2047,8 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
                 const bool enabled=view.enabled[size_t(button.action)];
                 const bool selected=button.action==view.brush ||
                     (button.action==UniverseAction::NamePlanet && view.namingPlanet);
-                const bool brush=button.action==UniverseAction::RaiseTerrain || button.action==UniverseAction::LowerTerrain ||
-                    button.action==UniverseAction::SmoothTerrain;
-                native(*canvas,button.bounds,enabled && (!brush || selected)?blueStrip:grayStrip);
                 const auto text=button.action==UniverseAction::NamePlanet?view.title.c_str():button.text;
-                canvas->label({button.bounds.x,button.bounds.y+5,button.bounds.w,23},text,1,
-                              selected?gold:enabled?ink:pale,false,true);
+                control({button.action,button.bounds,text},enabled,selected);
             }
             canvas->label({864,479,302,25},view.location.c_str(),0,pale,false,true);
             canvas->label({864,509,302,48},view.outcome.c_str(),0,gold,true,true);
@@ -1987,7 +2058,7 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
             workshopPanel(*canvas,{294,111,612,410});
             canvas->label({321,134,558,33},view.title.c_str(),2,ink);
             canvas->label({321,181,558,277},view.details.c_str(),1,ink,true);
-            universeOverlayButton(*canvas,closeSummary);
+            control(closeSummary);
         }else if(view.overlay==UniverseOverlay::PlanetInventory){
             workshopPanel(*canvas,{236,85,728,522});
             const bool library=view.inventoryTab==InventoryTab::Library;
@@ -1996,9 +2067,7 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
                 const auto& button=inventoryTabs[i];
                 if(!inventoryTabVisible(view,button.action))continue;
                 const bool selected=size_t(view.inventoryTab)==i;
-                native(*canvas,button.bounds,selected?blueStrip:grayStrip);
-                canvas->label({button.bounds.x,button.bounds.y+7,button.bounds.w,23},button.text,0,
-                    selected?gold:ink,false,true);
+                control(button,button.action!=UniverseAction::InventoryIntroduce || view.enabled[size_t(button.action)],selected);
             }
             canvas->label({inventoryLeft,142,inventoryContentWidth,22},view.location.c_str(),0,pale);
             canvas->label({inventoryLeft,166,inventoryContentWidth,21},view.details.c_str(),0,pale);
@@ -2022,23 +2091,22 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
                     canvas->label({left,y,width,23},row.name.c_str(),1,ink);
                     canvas->label({left,y+22,width,29},row.status.c_str(),0,pale,true);
                 }
-                if(row.action)universeOverlayButton(*canvas,{UniverseAction::None,inventoryAction(i,view.inventoryTab),row.action});
-                if(row.find)universeOverlayButton(*canvas,{UniverseAction::None,inventoryFind(i),row.find});
+                if(row.action)control({UniverseAction(size_t(UniverseAction::InventoryRowFirst)+i),inventoryAction(i,view.inventoryTab),row.action});
+                if(row.find)control({UniverseAction(size_t(UniverseAction::InventoryFindFirst)+i),inventoryFind(i),row.find});
             }
             for(const auto& button:inventoryNavigation){
                 if(!view.enabled[size_t(button.action)])continue;
                 if(library && button.action==UniverseAction::Toggle)
-                    universeOverlayButton(*canvas,{button.action,button.bounds,L"Назад"});
-                else universeOverlayButton(*canvas,button);
+                    control({button.action,button.bounds,L"Назад"});
+                else control(button);
             }
             const bool create=library && view.enabled[size_t(libraryCreate.action)];
-            if(create)universeOverlayButton(*canvas,libraryCreate);
+            if(create)control(libraryCreate);
             canvas->label({416,527,87,22},view.outcome.c_str(),0,pale,false,true);
             canvas->label({inventoryLeft,566,create?libraryCreate.bounds.x-inventoryLeft-12:inventoryContentWidth,33},
                 view.milestone.c_str(),0,gold,true);
         }else if(!view.open){
-            native(*canvas,universeTab,blueStrip);
-            canvas->label({universeTab.x,universeTab.y+6,universeTab.w,20},L"Вселенная",1,ink,false,true);
+            control({UniverseAction::Toggle,universeTab,L"Вселенная"});
         }else if(view.microscope){
             workshopPanel(*canvas,microscopePanel(view));
             canvas->label({875,30,170,21},L"ЖИЗНЬ В ОКЕАНЕ",0,pale);
@@ -2049,10 +2117,9 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
             canvas->label({875,155,289,26},view.milestone.c_str(),0,ink,true);
             for(const auto& button:microscopeButtons){
                 const bool enabled=view.enabled[size_t(button.action)];
-                if(!enabled && (button.action==UniverseAction::Observe || button.action==UniverseAction::EditObserved))continue;
-                native(*canvas,button.bounds,enabled?blueStrip:grayStrip);
+                if(!view.shows(button.action))continue;
                 const auto* label=button.action==UniverseAction::Play && view.playing?L"Пауза":button.text;
-                canvas->label({button.bounds.x,button.bounds.y+5,button.bounds.w,20},label,0,enabled?ink:pale,false,true);
+                control({button.action,button.bounds,label},enabled);
             }
             if(!view.actionStatus.empty())
                 canvas->label({875,microscopeStatusTop(view),289,38},view.actionStatus.c_str(),0,gold,true);
@@ -2075,21 +2142,14 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
             canvas->label({864,320,302,45},view.outcome.c_str(),1,ink,true);
             canvas->label({864,369,302,44},view.milestone.c_str(),0,pale,true);
             for(const auto& button:universeButtons){
-                if(button.action==UniverseAction::Observe && view.observe.empty())continue;
-                const bool cell=button.action==UniverseAction::SowCell;
-                if((cell && view.universe) || (button.action==UniverseAction::NewGalaxy && !view.universe))continue;
+                if(!view.shows(button.action))continue;
                 const bool enabled=view.enabled[size_t(button.action)];
-                const bool showProtectedBomb=view.terraforming && button.action==UniverseAction::PlanetBuster;
-                if(!enabled && !showProtectedBomb && (cell || button.action==UniverseAction::EditSpecies || button.action==UniverseAction::Seed ||
-                                button.action==UniverseAction::Settlement || button.action>=UniverseAction::Terraform))continue;
-                native(*canvas,button.bounds,enabled?blueStrip:grayStrip);
                 const auto label=button.action==UniverseAction::Observe?view.observe.c_str():
                     button.action==UniverseAction::FreeCamera?view.freeCamera.c_str():
                     button.action==UniverseAction::Scale?view.scale.c_str():
                     button.action==UniverseAction::Terraform && view.terraforming?L"Готово":
                     button.action==UniverseAction::Play && view.playing?L"Пауза":button.text;
-                canvas->label({button.bounds.x,button.bounds.y+5,button.bounds.w,23},label,1,
-                              enabled?ink:pale,false,true);
+                control({button.action,button.bounds,label},enabled,button.action==UniverseAction::Terraform && view.terraforming);
             }
         }
         if(view.open && !view.staffPending && view.overlay==UniverseOverlay::None){
@@ -2111,6 +2171,10 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
                     canvas->label({225,495,211,24},view.cargo.c_str(),0,pale,false,true);
                 }
             }
+        }
+        if(hint && *hint){
+            canvas->rounded(hintBox,RGB(5,23,43),unavailable?gold:pale,24);
+            canvas->label({hintBox.x+12,hintBox.y+9,hintBox.w-24,45},hint,1,unavailable?gold:ink,true,true);
         }
         if(!publishTexture()){lastUpload=0;return false;}
         lastUpload=universeUpload=GetTickCount64();
