@@ -53,7 +53,9 @@ In either opening, click **Продолжить** (Continue) or press Space to a
 
 If you introduce a land species to an empty planet and then seed its ocean, the animals keep their original mobility.
 
-![Life in the Ocean shows the cell count and progress towards land](assets/readme/ocean.png)
+![Life in the Ocean shows the cell count and progress towards land](assets/design/lineages/ocean-after-1280.png)
+
+The game displays up to 12 cells in the ocean. In a narrow window, some may be outside the visible area. The counter shows the full population.
 
 When descendants of the built-in cells first reach land, the editor opens. Change their colours and click the green check mark, or cancel to keep their original look.
 
