@@ -12,6 +12,7 @@ import time
 from PIL import Image, ImageChops
 
 from atlas_trace import AtlasTrace
+from atlas_water import set_water
 from core_campaign_e2e import ATLAS, KIT, PROFILE, ROOT, Run, profile_lock, running, substitute, wait
 
 
@@ -277,29 +278,19 @@ class LineageRun(Run):
                     self.await_frame("terrain and population ready", lambda f: f.rendered == Stage.CREATURE and f.water_coverage >= 0)
                     self.hud(1015, 518)
                     self.await_frame("open water control", lambda f: f.terraform)
-                    def set_water(target):
-                        last_change = None
-                        while abs(self.frame().water - target) > .01:
-                            before = self.frame().water
-                            x = 1140 if before < target else 888
-                            last_change = self.event("atlas-terraformed", lambda: self.hud(x, 287), expect_submerged=True)
-                            self.await_frame("water control changed", lambda f: abs(f.water - before) > .05)
-                        self.await_frame("independent global water coverage",
-                                         lambda f: abs(f.water_coverage - target) < .035)
-                        return last_change
-                    flood_trace = set_water(1.)
+                    flood_trace = set_water(self, 1.)
                     if flood_trace is None:
                         raise AssertionError("Flooding requires an initially exposed coast")
                     self.await_frame("submerged habitat", lambda f: f.rendered < 0 and f.herd == initial.herd)
                     self.wait_event(flooded, flood_trace, expect_submerged=True)
                     self.shot().save(self.output / "submerged.png")
-                    set_water(.1)
+                    set_water(self, .1)
                     self.await_frame("descendants on exposed land", lambda f: f.rendered == Stage.CREATURE)
                     self.shot().save(self.output / "water-10.png")
-                    set_water(.9)
+                    set_water(self, .9)
                     self.shot().save(self.output / "water-90.png")
                     checkpoint("flood.recovery")
-                    set_water(.1)
+                    set_water(self, .1)
                     self.hud(1015, 518)
                 else:
                     self.event("atlas-stock-landing-arrived", lambda: self.hud(935, 476))
