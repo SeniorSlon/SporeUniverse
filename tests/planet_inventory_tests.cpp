@@ -5,7 +5,74 @@
 
 using namespace native_galaxy::detail;
 
+bool checkCellStatus(){
+    World world;
+    world.lineage.fromCell=true;
+    world.lineage.stage=evolution::Stage::Cell;
+    world.ecosystem=selection::found(evolution::Seed::Ocean,1);
+    world.climate={.5f,0.f};
+    world.water=.6f;
+    for(unsigned turn=0;turn<5;++turn){
+        ocean::advance(world.oceanFood,selection::population(world.ecosystem,true),world.water,world.climate.temperature);
+        selection::advance(world.ecosystem,world.climate,0,world.water,ocean::selectionFood(world.oceanFood,world.water));
+        selection::develop(world.ecosystem,world.climate,0,world.water,0);
+    }
+    const auto lead=selection::leader(world.ecosystem,true);
+    if(!lead)return false;
+    auto& branch=world.ecosystem.branches[*lead];
+    world.population.count=selection::population(world.ecosystem);
+    world.population.traits=selection::traits(branch);
+    const auto status=[&]{return std::wstring(populationStatus(world));};
+    if(world.population.count!=52 || status()!=L"Клетки могут жить в океане" ||
+       emergenceGoal(world,branch.count,1.f)!=L"Для выхода на сушу нужно 32% воздуха.")return false;
+    world.water=.05f;
+    if(status()!=L"Среда губительна" || emergenceGoal(world,branch.count,1.f)!=L"Для выхода на сушу нужно 25% воды.")return false;
+    world.water=.6f;
+    world.climate={.8f,evolution::emergenceAtmosphere};
+    const auto climate=evolution::populationClimate(evolution::Stage::Cell,world.climate);
+    const auto suitability=ecology::habitat(climate,world.population.traits,0);
+    if(status()!=L"Клетки могут жить в океане" ||
+       emergenceGoal(world,branch.count,suitability)!=L"Выход на сушу · ведущей линии не подходит температура.")return false;
+    world.climate.temperature=world.population.traits.temperature;
+    const auto goal=[&]{
+        const auto habitat=evolution::populationClimate(evolution::Stage::Cell,world.climate);
+        return emergenceGoal(world,branch.count,ecology::habitat(habitat,world.population.traits,0));
+    };
+    branch.count=evolution::emergencePopulation-1;
+    world.population.count=selection::population(world.ecosystem);
+    if(goal()!=L"Для выхода на сушу нужно 30 особей в ведущей линии.")return false;
+    ++branch.count;
+    ++world.population.count;
+    if(goal()!=L"Выход на сушу · 0%")return false;
+    world.lineage.progress=branch.progress=6;
+    if(goal()!=L"Выход на сушу · 26%")return false;
+    world.lineage.progress=branch.progress=0;
+    // Starting at whole percentages, repeated terrain edits can stop just below a displayed threshold.
+    world.lineage.settlements=1;
+    if(showSettlementGoal(world))return false;
+    world.climate.atmosphere=.82f;
+    for(int i=0;i<5;++i)world.climate.atmosphere=galaxy_stage::terraformStep(world.climate.atmosphere,false);
+    if(world.climate.atmosphere>=evolution::emergenceAtmosphere ||
+       goal()!=L"Для выхода на сушу добавь воздуха. Сейчас чуть меньше 32%.")return false;
+    world.climate.atmosphere=evolution::emergenceAtmosphere;
+    if(goal()!=L"Выход на сушу · 0%")return false;
+    world.water=.65f;
+    for(int i=0;i<4;++i)world.water=galaxy_stage::terraformStep(world.water,false);
+    if(world.water>=evolution::emergenceWater ||
+       goal()!=L"Для выхода на сушу добавь воды. Сейчас чуть меньше 25%.")return false;
+    world.water=evolution::emergenceWater;
+    if(goal()!=L"Выход на сушу · 0%")return false;
+    world.lineage.stage=evolution::Stage::Creature;
+    if(!showSettlementGoal(world))return false;
+    world.climate={world.population.traits.temperature,0.f};
+    return status()==L"Среда губительна";
+}
+
 int main(){
+    if(!checkCellStatus()){
+        std::cerr<<"Orbit must separate ocean survival from the requirements for reaching land\n";
+        return 1;
+    }
     using A=season_view::UniverseAction;
     using Query=season_view::PointerQuery;
     season_view::UniverseView hud{};

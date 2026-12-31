@@ -209,31 +209,50 @@ std::optional<unsigned> modelSample(const Ecosystem& world,unsigned index,unsign
 inline std::optional<unsigned> modelSample(const Ecosystem& world,unsigned index,unsigned slots,Stage stage){
     return modelSample(world,index,slots,stage,[](const Branch&){return true;});
 }
-inline void advanceHabitat(Ecosystem& world,galaxy_ecology::Climate climate,unsigned flora,float water,bool aquatic,
-                           uint32_t random,GenerationChanges& changes,std::optional<unsigned> aquaticFood={},
-                           std::optional<unsigned> playerHerd={}){
-    const auto size=population(world,aquatic);
-    if(!size)return;
-    constexpr float collapseFitness=.28f;
-    auto habitat=climate;
-    if(aquatic)habitat.atmosphere=std::max(climate.atmosphere,.56f);
-    const auto food=aquatic?aquaticFood.value_or(unsigned(water*6.f)):flora;
-    const float waterFitness=std::min(1.f,water/.25f);
+constexpr float collapseFitness=.28f;
+struct Competition {
     std::array<float,maximumBranches> weights{};
-    float sum=0.f,average=0.f;
+    float sum=0.f;
+};
+inline float meanFitness(const Ecosystem& world,unsigned size,galaxy_ecology::Climate habitat,
+                         unsigned food,bool aquatic,float waterFitness,Competition* competition){
+    if(!size)return 0.f;
+    float average=0.f;
     for(unsigned i=0;i<world.branches.size();++i){
-        auto& branch=world.branches[i];
+        const auto& branch=world.branches[i];
         if(!branch.count || (branch.stage==Stage::Cell)!=aquatic)continue;
         float fitness=galaxy_ecology::habitat(habitat,traits(branch),food);
         if(aquatic)fitness*=waterFitness;
         if(branch.stage>=Stage::Tribe)fitness=std::clamp(fitness*(.83f+.28f*branch.cooperation),0.f,1.f);
         average+=fitness*float(branch.count)/float(size);
+        if(!competition)continue;
         const float resourceBonus=.09f*float(branch.speed)+
             (branch.stage==Stage::Cell?.04f:.12f)*float(branch.attack);
         const float upkeep=(food<2?.075f:.025f)*float(branch.speed+branch.attack);
-        weights[i]=float(branch.count)*(.20f+fitness*fitness)*std::max(.20f,1.f+resourceBonus-upkeep);
-        sum+=weights[i];
+        competition->weights[i]=float(branch.count)*(.20f+fitness*fitness)*std::max(.20f,1.f+resourceBonus-upkeep);
+        competition->sum+=competition->weights[i];
     }
+    return average;
+}
+inline float waterFactor(float water){
+    constexpr float fullWaterSupply=.25f;
+    return std::min(1.f,water/fullWaterSupply);
+}
+inline float oceanFitness(const Ecosystem& world,galaxy_ecology::Climate climate,float water,unsigned food){
+    return meanFitness(world,population(world,true),galaxy_evolution::populationClimate(Stage::Cell,climate),
+                       food,true,waterFactor(water),nullptr);
+}
+inline void advanceHabitat(Ecosystem& world,galaxy_ecology::Climate climate,unsigned flora,float water,bool aquatic,
+                           uint32_t random,GenerationChanges& changes,std::optional<unsigned> aquaticFood={},
+                           std::optional<unsigned> playerHerd={}){
+    const auto size=population(world,aquatic);
+    if(!size)return;
+    const auto habitat=aquatic?galaxy_evolution::populationClimate(Stage::Cell,climate):climate;
+    const auto food=aquatic?aquaticFood.value_or(unsigned(water*6.f)):flora;
+    const float waterFitness=waterFactor(water);
+    Competition competition;
+    const float average=meanFitness(world,size,habitat,food,aquatic,waterFitness,&competition);
+    auto& [weights,sum]=competition;
     const int capacity=int(average*float(habitatCapacity));
     const int change=average<collapseFitness?-std::max(3,int(size)/3):std::clamp((capacity-int(size))/5,-12,8);
     const unsigned next=unsigned(std::clamp(int(size)+change,0,int(habitatCapacity)));

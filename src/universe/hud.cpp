@@ -88,8 +88,9 @@ std::wstring mapSummary(uint32_t galaxy,const cStarRecord* star){
     result+=L"\n"+second->name+L"  «Получили. Отправляем наши данные в ответ.»";
     return result+L"\nЭффект в симуляции — бонус к развитию. Торговые сделки не учитываются.";
 }
-std::wstring census(const World& world){
-    auto value=std::to_wstring(world.population.count)+L" особей";
+std::wstring census(const World& world,bool compact=false){
+    auto value=std::to_wstring(world.population.count);
+    if(!compact)value+=L" особей";
     const int change=world.generation || !world.population.count?world.lastPopulationChange:0;
     if(change)value+=L" ("+std::wstring(change>0?L"+":L"")+std::to_wstring(change)+L")";
     return value;
@@ -105,7 +106,7 @@ std::wstring planetGoal(const World& world){
         return L"Экспедиция · "+(target==worldsByPlanetId.end()?std::wstring(L"другая система"):target->second.name)+
             L" · в пути "+std::to_wstring(progress)+L"%";
     }
-    if(lineage.settlements && p.count){
+    if(showSettlementGoal(world)){
         if(world.playerFounded){
             const auto descendant=std::find_if(worldsByPlanetId.begin(),worldsByPlanetId.end(),[&](const auto& entry){
                 const auto& [id,candidate]=entry;
@@ -118,11 +119,11 @@ std::wstring planetGoal(const World& world){
     }
     if(!p.count)return canIntroduce(world,true)?L"Посей клетки или подсели наземный вид.":
         L"Добавь воды для клеток или подсели наземный вид.";
-    auto conditions=world.climate;
-    if(lineage.stage==Stage::Cell)conditions.atmosphere=std::max(conditions.atmosphere,.56f);
+    const auto conditions=evolution::populationClimate(lineage.stage,world.climate);
     const auto bonus=lineage.fromCell && lineage.stage<Stage::Civilization?0u:std::min(4u,lineage.exchanges);
     const auto flora=availableFlora(world);
     const auto suitability=ecology::habitat(conditions,p.traits,flora+bonus);
+    if(lineage.stage==Stage::Cell)return emergenceGoal(world,leadingPopulation(world),suitability);
     switch(evolution::habitatRequirement(lineage.stage,world.water,world.climate.atmosphere,flora,suitability)){
     case Requirement::Water:return L"Для развития нужно больше воды.";
     case Requirement::Atmosphere:return L"Для развития нужна более плотная атмосфера.";
@@ -324,7 +325,6 @@ void refresh(SpaceContext context){
             std::to_wstring(web.herbivores)+L" · Хищники: "+std::to_wstring(web.predators);
     }
     if(!map && world){
-        const auto& climate=world->climate;
         if(world->population.count && world->water<.25f)view.climate=L"Мало воды";
         if(world->species.instanceID){
             if(world->lineage.fromCell){
@@ -339,15 +339,14 @@ void refresh(SpaceContext context){
             L"Жизнь ещё не появилась. Можно посеять её в этом мире.";
         else if(!p.count)view.outcome=L"Популяция исчезла · "+census(*world);
         else{
-            const auto quality=ecology::habitat(climate,p.traits,world->plants);
+            const bool cells=world->lineage.fromCell && world->lineage.stage==evolution::Stage::Cell;
             const auto shown=galaxy_surface::shownStage();
             const bool waiting=borrowedSurface && record && needsPopulationView(*world,*record) && !shown;
             view.outcome=waiting?(populationUnavailable?populationFailure(*populationUnavailable):
                 populationView?L"Существа пока вне поля зрения.":L"Ищем место обитания…"):
-                std::wstring(stageName(world->lineage.stage))+L" · "+census(*world)+
-                L" · Поколение "+std::to_wstring(world->generation)+L"\n"+
-                (world->lineage.stage==evolution::Stage::Cell && world->water<.25f?L"Мало воды для развития":
-                quality<.28f?L"Среда губительна":p.adaptations?L"Потомки приспособились":L"Популяция развивается");
+                std::wstring(stageName(world->lineage.stage))+L" · "+census(*world,cells)+
+                (cells?L" · Пок. ":L" · Поколение ")+std::to_wstring(world->generation)+L"\n"+
+                populationStatus(*world);
         }
     }else view.outcome=map?L"Выбери звезду на карте и приблизь её колёсиком.":L"В этой системе пока нет доступных миров.";
     if(surface && borrowedSurface && record){
