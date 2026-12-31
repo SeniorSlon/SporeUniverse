@@ -28,11 +28,13 @@ class CombinedTests(unittest.TestCase):
         paths = [f"tests/{name}_e2e.py" for name in drivers]
         with patch.object(gate, "git", side_effect=lambda op, *args: "{}" if op == "show" else "\n".join(paths)), \
                 patch.object(gate.subprocess, "check_output", return_value=b"manifest") as tree:
-            for name in drivers[:3]:
+            for name in [None, *drivers]:
                 gate.inputs("fake-tree", name)
                 files = tree.call_args.args[0]
+                for helper in ("tests/atlas_replay.py", "tests/atlas_water.py"):
+                    self.assertEqual(helper in files, name in (None, "atlas_lineage"))
                 for driver, path in zip(drivers, paths):
-                    self.assertEqual(path in files, driver in (name, "core_campaign", "game"))
+                    self.assertEqual(path in files, name is None or driver in (name, "core_campaign", "game"))
 
     def test_runner_source_ignores_only_the_path_classifier(self):
         base = 'def required(paths):\n    return set()\n\ndef checkpoint(name):\n    print(name)\n'

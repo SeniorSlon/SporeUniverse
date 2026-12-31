@@ -11,6 +11,7 @@ import time
 
 from PIL import Image, ImageChops
 
+from atlas_replay import prepare_replay
 from atlas_trace import AtlasTrace
 from atlas_water import set_water
 from core_campaign_e2e import ATLAS, KIT, PROFILE, ROOT, Run, profile_lock, running, substitute, wait
@@ -580,13 +581,13 @@ def main():
         for path, source in ((PROFILE, fixture / "Spore"), (ATLAS, atlas_source),
                              (KIT / "mLibs/LivingPlanet.dll", args.built_probe or ROOT / "build/LivingPlanet-core-e2e.dll")):
             stack.enter_context(substitute(path, source, output / path.name, launch_stopped=run.launch_stopped))
+        if replay:
+            prepare_replay(ATLAS)
         (ATLAS / "e2e.flag").touch()
         try:
             if args.surface_fixture:
                 run.replay_landings(args.planet, args.repeat_landings)
             elif args.from_emergence:
-                for name in ("galaxy-atlas.tsv", "core-state.log", "lineage-state.tsv"):
-                    (ATLAS / name).unlink(missing_ok=True)
                 run.resume_emergence(target, inventory_return=args.inventory_return, surface_editor=args.surface_editor)
             else:
                 run.run(args.prepare_emergence)
