@@ -44,12 +44,13 @@
     "galaxy_stage galaxy_evolution galaxy_ecology galaxy_ocean galaxy_society": ["lineage"],
     "galaxy_food_web": ["lineage", "inventory"],
     "universe/world": ["lineage", "editor.surface"],
+    "galaxy_routes": ["lineage", "editor.cancel", "editor.surface"],
     "universe/generation": ["lineage", "core"],
     "game_window scene": ["wheel", "lineage"],
     "space_skin": ["wheel", "lineage", "editor.surface"]
   },
   "gaps": {
-    "galaxy_expedition galaxy_routes": "Expedition arrival and persistence",
+    "galaxy_expedition": "Expedition arrival and persistence",
     "work_party": "Visible delivery by gatherers",
     "fauna living_campaign living_stage planet_flight season season_camera season_course sector_save world": "Legacy Living Planet modes"
   }

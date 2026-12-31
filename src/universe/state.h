@@ -137,7 +137,7 @@ extern ResourceKey species;
 extern ecology::Traits traits;
 extern season_view::UniverseView view;
 extern SpaceContext previousContext;
-extern std::wstring notice,lastNotice,regionalNotice;
+extern std::wstring notice,lastNotice,regionalNotice,planetOnlyNotice;
 extern ULONGLONG noticeExpires;
 extern bool visible,open,playing,saveBlocked,separate,leaving;
 extern season_view::UniverseOverlay overlay;

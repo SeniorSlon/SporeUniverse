@@ -31,7 +31,7 @@ std::wstring mapSummary(uint32_t galaxy,const cStarRecord* star){
         space+=world.lineage.stage==evolution::Stage::Space;
         lineages.insert(world.lineage.founder);
         if(const auto origin=worldsByPlanetId.find(world.lineage.founder);
-           key!=world.lineage.founder && origin!=worldsByPlanetId.end() && origin->second.playerFounded){
+           key!=world.lineage.founder && origin!=worldsByPlanetId.end() && world.playerColony){
             if(!playerColonies)colonyRoute=origin->second.name+L" → "+world.name;
             ++playerColonies;
         }
@@ -109,7 +109,7 @@ std::wstring planetGoal(const World& world){
         if(world.playerFounded){
             const auto descendant=std::find_if(worldsByPlanetId.begin(),worldsByPlanetId.end(),[&](const auto& entry){
                 const auto& [id,candidate]=entry;
-                return id!=lineage.founder && candidate.lineage.founder==lineage.founder &&
+                return id!=lineage.founder && candidate.playerColony && candidate.lineage.founder==lineage.founder &&
                     !candidate.destroyed && candidate.population.count;
             });
             if(descendant!=worldsByPlanetId.end())return L"Колония твоей линии · "+descendant->second.name+L".";
@@ -315,7 +315,7 @@ void refresh(SpaceContext context){
         world->lineage.stage!=evolution::Stage::Cell && selection::leader(world->ecosystem,true));
     const World* selfSufficient=nullptr;
     for(const auto& [key,catalogued]:worldsByPlanetId){
-        if(evolution::independentColony(catalogued.lineage,catalogued.playerFounded))selfSufficient=&catalogued;
+        if(catalogued.playerExpansion)selfSufficient=&catalogued;
     }
     allow(UniverseAction::Play,!saveBlocked);
     if(!map && world && world->foodWeb && !terraforming){
@@ -480,7 +480,9 @@ void refresh(SpaceContext context){
         else if(surface && borrowedSurface && !liftDeadline)view.milestone=notice;
         else if(!liftDeadline)view.outcome=notice;
     }
-    if(view.map && (saveBlocked || !notice.empty()))
+    if(planetOnlyNotice!=notice)planetOnlyNotice.clear();
+    const bool preferRegion=!universeOpen && !regionalNotice.empty() && !planetOnlyNotice.empty();
+    if(view.map && (saveBlocked || !view.saveError.empty() || (!notice.empty() && !preferRegion)))
         view.actionStatus=view.outcome;
     if(terraforming && record && notice.empty()){
         if(!terra)view.milestone=L"Посох Жизни пока недоступен. Повторите после загрузки планеты.";

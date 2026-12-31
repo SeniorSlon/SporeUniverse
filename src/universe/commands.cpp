@@ -277,6 +277,7 @@ void perform(UniverseAction action){
             world->playerHerd.reset();
             world->ecosystem=selection::found(recipe,*selected^uint32_t(GetTickCount64()),world->population.count);
             world->cell=recipe;
+            world->playerColony=false;
             world->generation=0;
             world->playerFounded=true;
         }
@@ -304,6 +305,7 @@ void perform(UniverseAction action){
             world->society={};
             world->species=species;
             ecology::found(world->population,traits);
+            world->playerColony=false;
             world->generation=0;
             world->playerFounded=true;
             notice.clear();

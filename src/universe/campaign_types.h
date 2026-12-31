@@ -54,6 +54,8 @@ struct World {
     uint32_t galaxy=0;
     bool staffOfLife=false;
     bool playerFounded=false;
+    bool playerColony=false; // The current population descends from a player-founded world.
+    bool playerExpansion=false; // An expedition from here fulfilled the campaign goal, even if the founders died out.
     bool builtUniverseTribe=false;
     bool builtUniverseCity=false;
     bool destroyed=false;

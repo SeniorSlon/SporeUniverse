@@ -9,6 +9,17 @@
 #include <string>
 using namespace galaxy_evolution;
 int main(){
+    using galaxy_stage::ExpeditionNotice;
+    const std::wstring shortName=L"Новый мир 2";
+    const auto orbit=ExpeditionNotice::Orbit,journal=ExpeditionNotice::Journal;
+    assert(occupiedNotice(shortName,orbit)==L"Экспедиция отменена · на планете Новый мир 2 уже есть жители.");
+    assert(occupiedNotice(shortName,journal)==occupiedNotice(shortName,orbit));
+    const std::wstring suns(14,L'☀'),longName(36,L'Ю');
+    assert(occupiedNotice(suns,orbit)==L"Экспедиция отменена · уже есть жители ("+suns+L").");
+    assert(occupiedNotice(longName,journal)==L"Экспедиция отменена · уже есть жители ("+longName+L").");
+    assert(occupiedNotice(longName,orbit)==L"Экспедиция отменена · на планете "+longName.substr(0,14)+L"… уже есть жители.");
+    const std::wstring prefix(13,L'Я');
+    assert(occupiedNotice(prefix+L"\U0001f30d",orbit)==L"Экспедиция отменена · уже есть жители ("+prefix+L"…).");
     static_assert(progressPercent(Stage::Cell,0)==0);
     static_assert(progressPercent(Stage::Creature,stageProgress[unsigned(Stage::Creature)]/2)==50);
     static_assert(progressPercent(Stage::Tribe,100)==100);

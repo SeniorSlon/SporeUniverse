@@ -237,7 +237,7 @@ class SurfaceFixture(unittest.TestCase):
         fields = ' "World" .5 .5 0 0 0 0 0 0 .5 1 0 0 .5 0 0 0 0 42 0 0 0 17 0'
         branches = " 0 .5 .5 0 0" * 3
         for version, suffix in ((4, branches), (5, branches + " 0"), (6, branches + " 0"),
-                                (7, branches + " 0 1"), (17, " 3")):
+                                (7, branches + " 0 1"), (17, " 3"), (18, " 3")):
             with self.subTest(version=version):
                 record = fields + suffix
                 self.save.write_text(f"GALAXY{version} 2\n42{record}\n47{record}\n")
@@ -364,9 +364,10 @@ class SurfaceFixture(unittest.TestCase):
         for contents, reason in (
             (b"", "Invalid campaign header"),
             (b"GALAXY1 1\n42 \xff", "Invalid UTF-8 in .*galaxy-stage-7012388"),
-            (b"GALAXY18 0\n", "Invalid campaign header"),
+            (b"GALAXY19 0\n", "Invalid campaign header"),
             (b"GALAXY1 1\n42", "Incomplete planet record"),
             (b"GALAXY17 1\n" + old, "Incomplete planet record"),
+            (b"GALAXY18 1\n" + old, "Incomplete planet record"),
             (b"GALAXY1 1\n" + old.replace(b"0.5", b"0_0"), "Invalid planet data"),
             (b"GALAXY1 1\n" + old.replace(b"0.5", b"NaN"), "Invalid planet data"),
         ):

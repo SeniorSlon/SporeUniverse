@@ -70,9 +70,15 @@ If you're back in orbit, click **К поверхности** (Go to surface). On
 
 </details>
 
+If a population dies out, restore the planet’s climate. Once conditions suit a colony, an expedition can settle there again. If you settle the planet first, the expedition cancels its landing. You can see the reason in orbit and on the star map. The **Журнал** (Log) tab shows up to 36 characters of the planet name. If the name does not fit on two lines, an ellipsis replaces part of the middle.
+
+Once a lineage you seeded establishes a colony, the campaign goal stays complete even if the home planet is resettled. The summary still counts surviving colonies of your lineage. Unrelated settlers on the home planet do not count toward that total.
+
 [More about evolution, settlements and expeditions](docs/mechanics.en.md)
 
 ## Save and back up your campaign
+
+**Before updating**, make a backup as described below. The mod reads existing campaigns and writes them in GALAXY18 format the next time it saves. To return to a version that only reads GALAXY17 or earlier, restore both parts of the backup you made before updating.
 
 Hover over a dimmed button to see why the action is unavailable. A gold line marks the selected brush or tab.
 

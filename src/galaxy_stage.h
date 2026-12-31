@@ -8,6 +8,7 @@
 #include <limits>
 #include <optional>
 #include <tuple>
+#include <string>
 #include <string_view>
 #include "galaxy_evolution.h"
 
@@ -15,9 +16,10 @@ namespace galaxy_stage {
 inline constexpr std::string_view campaignMagic="GALAXY";
 enum class CampaignSchema : unsigned {
     Invalid, Worlds, Lineages, Galaxies, Ecosystems, StaffOfLife, Sectors, PlayerFounders, EditedBranches, Habitats,
-    Settlements, DestroyedWorlds, CreatedWorlds, FoodWebs, WildlifeRoster, WildlifeIndividuals, ObservedEvents, PlayerHerd
+    Settlements, DestroyedWorlds, CreatedWorlds, FoodWebs, WildlifeRoster, WildlifeIndividuals, ObservedEvents, PlayerHerd,
+    ColonyHistory
 };
-inline constexpr auto currentCampaignSchema=CampaignSchema::PlayerHerd;
+inline constexpr auto currentCampaignSchema=CampaignSchema::ColonyHistory;
 inline CampaignSchema readCampaignSchema(std::string_view header){
     if(header.substr(0,campaignMagic.size())!=campaignMagic)return CampaignSchema::Invalid;
     header.remove_prefix(campaignMagic.size());
@@ -103,6 +105,24 @@ constexpr bool readyToWrite(uint64_t started,uint64_t now,bool cancelled,bool bu
 }
 constexpr const wchar_t* interruptedExitMessage(bool readOnly){
     return readOnly?L"Выход прервался. Запись отключена.":L"Выход прервался. Вселенная сохранена.";
+}
+enum class ExpeditionNotice { Orbit, Journal };
+inline std::wstring occupiedNotice(const std::wstring& name,ExpeditionNotice where){
+    constexpr size_t planetNameLimit=36,orbitNameLimit=14;
+    const bool orbit=where==ExpeditionNotice::Orbit;
+    auto planet=name.substr(0,orbit?orbitNameLimit:planetNameLimit);
+    // The single-line layout was measured for ordinary Latin and Cyrillic text.
+    // Put the reason before names that may need a wider fallback font.
+    const bool wide=std::any_of(planet.begin(),planet.end(),[](wchar_t ch){
+        return !(ch>=L' ' && ch<=L'~') && !(ch>=L'А' && ch<=L'я') && ch!=L'ё' && ch!=L'Ё';
+    });
+    if(planet.size()<name.size()){
+        if(!planet.empty() && planet.back()>=0xd800 && planet.back()<=0xdbff)planet.pop_back();
+        planet+=L"…";
+    }
+    if(wide || (!orbit && name.size()>orbitNameLimit))
+        return L"Экспедиция отменена · уже есть жители ("+planet+L").";
+    return L"Экспедиция отменена · на планете "+planet+L" уже есть жители.";
 }
 enum class EscapeAction { None, OpenMenu, CloseMenu, Back };
 constexpr EscapeAction escapeAction(bool busy,bool overlayOpen,bool universe){

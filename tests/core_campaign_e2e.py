@@ -548,8 +548,8 @@ class Run:
         good = save.read_bytes()
         header, world, remaining = good.split(b"\n", 2)
         version, count = header.split()
-        if version != b"GALAXY17" or int(count) < 1 or len(world) < 2:
-            raise ValueError("The archived Atlas must contain a GALAXY17 world record")
+        if version not in (b"GALAXY17", b"GALAXY18") or int(count) < 1 or len(world) < 2:
+            raise ValueError("The archived Atlas must contain a GALAXY17 or GALAXY18 world record")
         # A native survey can recreate a world with the same ID after a skipped load.
         name = re.match(rb'([0-9]+) "(?:[^"\\]|\\.)*" ', world)
         if name is None:

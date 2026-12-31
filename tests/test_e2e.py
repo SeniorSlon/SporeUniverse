@@ -15,6 +15,8 @@ class E2EChecks(unittest.TestCase):
         self.assertIn("editor.cancel", e2e.required(["src/universe/editor.cpp"]))
         self.assertIn("save.recovery", e2e.required(["src/universe/persistence.cpp"]))
         self.assertIn("wheel", e2e.required(["src/native_menu.cpp"]))
+        self.assertEqual(e2e.required(["src/galaxy_routes.h"]), {"lineage", "editor.cancel", "editor.surface"})
+        self.assertRaisesRegex(ValueError, "Expedition arrival", e2e.required, ["src/galaxy_expedition.h"])
         self.assertRaisesRegex(ValueError, "unmapped", e2e.required, ["src/new_feature.cpp"])
 
     def test_routes_require_the_scenario_exercising_each_module(self):
