@@ -1,6 +1,7 @@
 #include "../src/universe/campaign_format.h"
 #include "../src/sdk/star_grid.h"
 #include <Spore/Simulator/StarID.h>
+#include <optional>
 #include <sstream>
 #include <iostream>
 
@@ -64,18 +65,27 @@ bool checkSectorBounds(){
     return true;
 }
 
-bool checkMigration(const std::string& archive,uint32_t planet,uint32_t founder,unsigned population,bool playerFounded){
+bool checkMigration(const std::string& archive,uint32_t planet,uint32_t founder,unsigned population,bool playerFounded,
+                    unsigned firstBranch,unsigned secondBranch=0,std::optional<unsigned> herd=std::nullopt){
     std::map<uint32_t,World> worlds;
     std::set<std::pair<uint32_t,uint32_t>> contacts;
     std::vector<Galaxy> galaxies;
     std::istringstream legacy(archive);
-    if(!readCampaign(legacy,worlds,contacts,galaxies) || worlds.size()!=1 || !worlds.count(planet))return false;
-    const auto matches=[&]{
-        const auto& world=worlds.at(planet);
-        return world.name==L"Segeld" && world.lineage.founder==founder && world.population.count==population &&
-            world.playerFounded==playerFounded && !world.playerHerd;
+    const auto fail=[&](const char* step){
+        std::cerr<<archive.substr(0,archive.find(' '))<<": "<<step<<" for planet "<<planet<<'\n';
+        return false;
     };
-    if(!matches())return false;
+    if(!readCampaign(legacy,worlds,contacts,galaxies))return fail("cannot read fixture");
+    const auto matches=[&]{
+        if(worlds.size()!=1 || !worlds.count(planet))return false;
+        const auto& world=worlds.at(planet);
+        const auto& branches=world.ecosystem.branches;
+        if(branches.size()!=selection::founderCount || branches[0].count!=firstBranch ||
+           branches[1].count!=secondBranch || branches[2].count)return false;
+        return world.name==L"Segeld" && world.lineage.founder==founder && world.population.count==population &&
+            world.playerFounded==playerFounded && world.playerHerd==herd;
+    };
+    if(!matches())return fail("unexpected migrated world");
     // The campaign assigns a home galaxy on first entry for pre-galaxy saves.
     if(galaxies.empty()){
         galaxies.push_back({17,L"Home"});
@@ -84,14 +94,22 @@ bool checkMigration(const std::string& archive,uint32_t planet,uint32_t founder,
     std::ostringstream current;
     writeCampaign(current,worlds,contacts,galaxies);
     std::istringstream reload(current.str());
-    if(!current || !readCampaign(reload,worlds,contacts,galaxies) || !matches())return false;
+    const auto header=std::string(galaxy_stage::campaignMagic)+
+        std::to_string(unsigned(galaxy_stage::currentCampaignSchema))+" 1\n";
+    worlds.clear();
+    contacts.clear();
+    galaxies.clear();
+    if(!current || current.str().find(header)!=0)return fail("expected current campaign header");
+    if(!readCampaign(reload,worlds,contacts,galaxies))return fail("cannot reload current format");
+    if(!matches())return fail("world changed on reload");
 
     const auto before=current.str();
     std::istringstream damaged("GALAXY1 2 9 \"Other\" .5 .5 0 0 0 0 0 0 .5 1 0 0 10 \"Truncated\"");
-    if(readCampaign(damaged,worlds,contacts,galaxies))return false;
+    if(readCampaign(damaged,worlds,contacts,galaxies))return fail("accepted incomplete archive");
     std::ostringstream after;
     writeCampaign(after,worlds,contacts,galaxies);
-    return after && after.str()==before;
+    if(!after || after.str()!=before)return fail("failed load changed the campaign");
+    return true;
 }
 }
 int main(){
@@ -105,12 +123,30 @@ int main(){
     }
     const std::string empty="42 \"Segeld\" .5 .5 0 0 0 0 0 0 .5 1 0 0";
     const std::string populated="42 \"Segeld\" .5 .5 0 123 "+std::to_string(TypeIDs::crt)+" 0 12 0 .5 1 0 1";
-    const std::string founders=" 12 .5 .5 0 0 0 .5 .5 0 0 0 .5 .5 0 0";
-    if(!checkMigration("GALAXY1 1 "+empty,42,42,0,false) ||
-       !checkMigration("GALAXY2 1 "+populated+" .5 0 0 0 1 42 0 0 0 0",42,42,12,true) ||
-       !checkMigration("GALAXY3 1 "+populated+" .5 0 0 0 0 21 0 0 0 17 0 1 17 \"Home\"",42,21,12,false) ||
+    const std::string founders=" 9 .5 .5 0 0 3 .5 .5 0 0 0 .5 .5 0 0";
+    // The first branch leads by population. In GALAXY17 the player chose the smaller second herd.
+    const std::string branches=" 17 42 3"
+        " 9 .5 .5 0 0 0 0 0 0 0 0 0 0 0 0"
+        " 3 .5 .5 0 0 1 0 0 0 0 0 0 0 0 0"
+        " 0 .5 .5 0 0 2 0 0 0 0 0 0 0 0 0";
+    const std::string tail=" 0 1 0 0 0 0 0 \"\" 0 0 0 0 0" // world flags, food and wildlife
+        " \"\" \"\" 100 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" // events, society and flight
+        " 0 1 17 \"Home\" 0 0";
+    if(!checkMigration("GALAXY16 1 "+populated+" .5 0 0 0 1 21 0 0 0"+branches+tail,42,21,12,true,9,3) ||
+       !checkMigration("GALAXY17 1 "+populated+" .5 0 0 0 1 21 0 0 1"+branches+" 2"+tail,42,21,12,true,9,3,1)){
+        std::cerr<<"Campaign migration lost branch counts or changed the selected herd\n";
+        return 1;
+    }
+    if(!checkMigration("GALAXY1 1 "+empty,42,42,0,false,0) ||
+       !checkMigration("GALAXY2 1 "+populated+" .5 0 0 0 1 42 0 0 0 0",42,42,12,true,12) ||
+       !checkMigration("GALAXY2 1 "+populated+" .5 0 0 0 1 21 0 0 1 0",42,21,12,false,0,12) ||
+       !checkMigration("GALAXY3 1 "+populated+" .5 0 0 0 0 21 0 0 0 17 0 1 17 \"Home\"",42,21,12,false,0) ||
+       !checkMigration("GALAXY4 1 "+populated+" .5 0 0 0 1 42 0 0 0 17 42"+founders+
+                       " 0 1 17 \"Home\"",42,42,12,true,9,3) ||
+       !checkMigration("GALAXY6 1 "+populated+" .5 0 0 0 1 21 0 0 0 17 42"+founders+
+                       " 0 0 1 17 \"Home\" 0 0",42,21,12,false,9,3) ||
        !checkMigration("GALAXY7 1 "+populated+" .5 0 0 0 1 21 0 0 0 17 42"+founders+
-                       " 0 1 0 1 17 \"Home\" 0 0",42,21,12,true)){
+                       " 0 1 0 1 17 \"Home\" 0 0",42,21,12,true,9,3)){
         std::cerr<<"Campaign format migration or transactional load failed\n";
         return 1;
     }
