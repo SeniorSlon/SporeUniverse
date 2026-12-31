@@ -246,8 +246,21 @@ void updatePopulationView(const game_window::PointerInput& input,float dt){
     if(populationView && (!needed || (!world->lineage.fromCell && world->species!=observedSpecies)))stopPopulationView();
     auto* terrain=activeTerrain();
 #ifdef SPORE_CORE_PLAYTEST
-    if(std::filesystem::exists(folder/"lineage-hold-terrain.flag"))terrain=nullptr;
-    galaxy_surface::holdFlatHeightSamples(std::filesystem::exists(folder/"lineage-flat-heights.flag"));
+    // The replay driver unlinks each flag while Spore is polling it. If Windows
+    // cannot report its state yet, retry next frame without advancing the test.
+    std::error_code error;
+    const bool holdTerrain=std::filesystem::exists(folder/"lineage-hold-terrain.flag",error);
+    if(error){
+        trace("atlas-retry-terrain-flag");
+        return;
+    }
+    const bool flatHeights=std::filesystem::exists(folder/"lineage-flat-heights.flag",error);
+    if(error){
+        trace("atlas-retry-flat-heights-flag");
+        return;
+    }
+    if(holdTerrain)terrain=nullptr;
+    galaxy_surface::holdFlatHeightSamples(flatHeights);
 #endif
     if(!galaxy_surface::prepareNative(terrain)){
         if(needed && !populationUnavailable && GetTickCount64()-surfaceReadySince>=11000){

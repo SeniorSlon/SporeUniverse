@@ -222,7 +222,7 @@ def main():
     execute.add_argument("cases", nargs="+", choices=sorted(CASES))
     for key in ("fixture", "archive", "surface", "emergence", "game"):
         execute.add_argument("--" + key, type=lambda path: Path(path).resolve())
-    execute.add_argument("--planet", type=int)
+    execute.add_argument("--planet", type=int, help="Atlas planet ID for landing or flood (1..4294967295)")
     union = sub.add_parser("merge")
     union.add_argument("reports", nargs="+", type=Path)
     options = parser.parse_args()

@@ -11,7 +11,7 @@ import time
 
 from PIL import Image, ImageChops
 
-from atlas_replay import prepare_replay
+from atlas_replay import check_surface, prepare_replay
 from atlas_trace import AtlasTrace
 from atlas_water import set_water
 from core_campaign_e2e import ATLAS, KIT, PROFILE, ROOT, Run, profile_lock, running, substitute, wait
@@ -241,11 +241,23 @@ class LineageRun(Run):
         self.await_frame("land models appear when the terrain becomes ready",
                          lambda f: f.rendered == Stage.CREATURE)
 
-    def replay_landings(self, planet, repeats):
-        trace = AtlasTrace(ATLAS / "galaxy-atlas.tsv")
-        self.start()
-        wait("resumed Atlas", lambda: self.state()[4] == "1")
-        if self.state()[0] == "map":
+    def replay_landings(self, planet, repeats, home):
+        trace = self.start(trace_path=ATLAS / "galaxy-atlas.tsv")
+
+        def resumed():
+            state = self.state()
+            # A different Space slot may have no Atlas campaign to resume.
+            if state[5] and state[5] != str(home):
+                raise AssertionError(f"Loaded home {state[5]}, expected {home}. Check the replay slot position.")
+            # The mode can be active even when readCampaign refused the save.
+            events = trace.events()
+            if "atlas-load-failed" in events:
+                raise AssertionError(f"atlas-load-failed for home {home}. Check galaxy-stage-{home}.sav "
+                                     "in the replay copy and restore a complete campaign.")
+            return state if state[4] == "1" and state[5] and "atlas-available" in events else None
+
+        state = wait(f"Atlas campaign for home {home}. Check the replay save and slot position", resumed)
+        if state[0] == "map":
             self.wait_event("atlas-universe-open", trace)
             self.play(False, on_map=True)
             self.event("atlas-galaxy-entered", lambda: self.hud(525, 640))
@@ -520,9 +532,9 @@ def main():
     modes.add_argument("--from-emergence", type=Path, metavar="RUN", help="Replay through the occupied nest")
     modes.add_argument("--surface-fixture", type=Path,
                      help="Replay an offline copy containing Spore and SporeLivingPlanet")
-    cli.add_argument("--planet", type=int, help="Atlas planet ID in the replay system")
+    cli.add_argument("--planet", type=int, help="Atlas planet ID in the replay system (1..4294967295)")
     cli.add_argument("--expect-submerged", action="store_true",
-                     help="Flood the coast, measure ocean coverage at 10% and 90%, and expose land again")
+                     help="Flood the coast, measure ocean coverage at 10%% and 90%%, and expose land again")
     cli.add_argument("--require-native-herd", action="store_true",
                      help="Require a visible living member of the seeded native herd on every surface replay landing")
     cli.add_argument("--repeat-landings", type=int, default=1, metavar="N",
@@ -556,8 +568,22 @@ def main():
         cli.error("--require-native-herd requires a surface replay")
     if args.expect_submerged and not args.surface_fixture:
         cli.error("--expect-submerged requires a surface replay")
-    if bool(args.surface_fixture) != bool(args.planet):
+    if bool(args.surface_fixture) != (args.planet is not None):
         cli.error("--surface-fixture and --planet are required together")
+    replay = args.surface_fixture or args.from_emergence
+    fixture = replay.resolve() if replay else ROOT / "tests/fixtures/segeld"
+    atlas_source = fixture / "SporeLivingPlanet" if replay else None
+    if atlas_source == ATLAS:
+        cli.error(f"Use an offline copy of the Atlas instead of {atlas_source}.")
+    if args.surface_fixture:
+        try:
+            home = check_surface(fixture, args.planet)
+        except (OSError, ValueError) as error:
+            cli.error(str(error))
+    elif not (fixture / "Spore/Games/Game0").is_dir():
+        cli.error(f"Missing {fixture / 'Spore/Games/Game0'}. Copy the saved game including its .spo file.")
+    elif atlas_source and not atlas_source.is_dir():
+        cli.error(f"Missing {atlas_source}. Copy the Atlas campaign from this slot.")
     if running():
         cli.error("Close Spore before running the isolated slot")
     if not args.built_probe:
@@ -565,13 +591,6 @@ def main():
     output = ROOT / "build/lineage-e2e" / time.strftime("%Y%m%d-%H%M%S")
     output.mkdir(parents=True)
     (output / "creations").mkdir()
-    replay = args.surface_fixture or args.from_emergence
-    fixture = replay.resolve() if replay else ROOT / "tests/fixtures/segeld"
-    if not (fixture / "Spore/Games/Game0").is_dir():
-        cli.error("Missing fixture game slot")
-    atlas_source = fixture / "SporeLivingPlanet" if replay else None
-    if atlas_source and (not atlas_source.is_dir() or atlas_source == ATLAS):
-        cli.error("An offline copy of the Atlas is required")
     run = LineageRun(output, fixture)
     run.keep_default = args.keep_default_appearance
     run.expect_submerged = args.expect_submerged
@@ -586,7 +605,7 @@ def main():
         (ATLAS / "e2e.flag").touch()
         try:
             if args.surface_fixture:
-                run.replay_landings(args.planet, args.repeat_landings)
+                run.replay_landings(args.planet, args.repeat_landings, home)
             elif args.from_emergence:
                 run.resume_emergence(target, inventory_return=args.inventory_return, surface_editor=args.surface_editor)
             else:

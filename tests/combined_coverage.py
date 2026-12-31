@@ -38,7 +38,7 @@ def inputs(tree, driver=None):
     # These two entry points are independent. Keep every shared helper
     # (including core_campaign) in the fingerprint for every scenario.
     if driver in (None, "atlas_lineage"):
-        names.extend(("tests/atlas_replay.py", "tests/atlas_water.py"))
+        names.extend(("tests/atlas_replay.py", "tests/atlas_water.py", "tests/slot_card.py"))
     if driver:
         # A plan-only edit changes the published fingerprint below, but it
         # cannot change a finished run. Keep every case argument and check.
