@@ -30,7 +30,7 @@ def runner_source(tree):
 def inputs(tree, driver=None):
     # The evidence file itself, documentation and host-side checks must not
     # invalidate a game run. Track game sources, build, drivers and fixtures.
-    names = ["src", "assets", "build.cmd", "ModInfo.xml", "native_dialogue.py", "package.py",
+    names = ["src", "assets", "build.cmd", "tests/build_sdk.py", "ModInfo.xml", "native_dialogue.py", "package.py",
              "tests/fixtures", "tests/core_probe.inl", "tests/atlas_trace.py",
              "tests/e2e_runner.py", "tests/e2e_cases.json"]
     names.extend(name for name in git("ls-tree", "-r", "--name-only", tree, "--", "tests").splitlines()

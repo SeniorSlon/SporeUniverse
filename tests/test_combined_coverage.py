@@ -31,6 +31,7 @@ class CombinedTests(unittest.TestCase):
             for name in [None, *drivers]:
                 gate.inputs("fake-tree", name)
                 files = tree.call_args.args[0]
+                self.assertIn("tests/build_sdk.py", files)
                 for helper in ("tests/atlas_replay.py", "tests/atlas_water.py"):
                     self.assertEqual(helper in files, name in (None, "atlas_lineage"))
                 for driver, path in zip(drivers, paths):
