@@ -77,6 +77,29 @@ inline galaxy_ecology::Traits traits(const Branch& branch){
     result.mobility=std::max(result.mobility,1u+(branch.speed>0)+(branch.speed>=4));
     return result;
 }
+// A transplanted land creature has no cell ancestor. The founder supplies base
+// mobility, while the saved animal supplies its own temperature and appearance.
+inline Ecosystem residentEcosystem(const galaxy_ecology::Population& population,
+                                   const galaxy_evolution::Lineage& lineage,galaxy_ecology::Asset model,
+                                   Seed cell,uint32_t planet){
+    Ecosystem world;
+    world.random=planet?planet:1;
+    if(lineage.stage!=Stage::Cell){
+        for(const auto& founder:world.branches){
+            if(traits(founder).mobility==population.traits.mobility){
+                cell=founder.seed;
+                break;
+            }
+        }
+    }
+    auto& resident=world.branches[unsigned(cell)];
+    resident.count=population.count;
+    resident.temperature=population.traits.temperature;
+    resident.stage=lineage.stage;
+    resident.progress=lineage.progress;
+    resident.landModel=model;
+    return world;
+}
 inline bool addBranch(Ecosystem& world,const Branch& branch){
     const auto free=std::find_if(world.branches.begin()+founderCount,world.branches.end(),
         [](const Branch& candidate){return !candidate.count;});

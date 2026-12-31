@@ -51,6 +51,8 @@ In either opening, click **Продолжить** (Continue) or press Space to a
 2. From orbit, open **Состав планеты** (Planet composition) to see what already lives there. Return to the planet overview and click **Посеять клетки** (Seed cells).
 3. The ocean view opens automatically. Click **Продолжить** (Resume) to start time. If the button says **Пауза** (Pause), time is already running. To visit your cells again from orbit, click **Рассмотреть клетки** (View cells).
 
+If you introduce a land species to an empty planet and then seed its ocean, the animals keep their original mobility.
+
 ![Life in the Ocean shows the cell count and progress towards land](assets/readme/ocean.png)
 
 When descendants of the built-in cells first reach land, the editor opens. Change their colours and click the green check mark, or cancel to keep their original look.
