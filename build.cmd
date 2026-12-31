@@ -19,8 +19,9 @@ if "%1"=="test" exit /b 0
 :compile_mod
 set "SDK=%CD%\.deps\Spore-ModAPI"
 if not exist "%SDK%\.git" git clone https://github.com/Spore-Community/Spore-ModAPI.git "%SDK%" || exit /b 1
-git -C "%SDK%" checkout -q 721b87f46f3673d8fd0cf4380655b1b7e54bd969 || exit /b 1
-if /i not "%1"=="compile-only" if not exist "%SDK%\lib\Release\SporeModAPIBase.lib" msbuild "%SDK%\Spore ModAPI\Spore ModAPI.vcxproj" /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143 /m:3 /v:quiet || exit /b 1
+set "SDK_REVISION=721b87f46f3673d8fd0cf4380655b1b7e54bd969"
+git -C "%SDK%" checkout -q %SDK_REVISION% || exit /b 1
+if /i not "%1"=="compile-only" python tests\build_sdk.py "%SDK%" %SDK_REVISION% || exit /b 1
 set "EA=%SDK%\EASTL-3.02.01"
 set "LP_DLL=LivingPlanet.dll"
 set "LP_PROBE="
