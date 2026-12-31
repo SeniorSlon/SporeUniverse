@@ -164,6 +164,7 @@ void registerStaffHabitat(cPlanetRecord& record,World& world){
     world.lineage={evolution::Stage::Creature,0,0,false,record.mKey.internalValue,0,0};
     world.playerHerd.reset();
     world.ecosystem={};
+    world.playerColony=false;
     world.playerFounded=false;
     world.generation=0;
     ecology::found(world.population,{world.climate.temperature,2});

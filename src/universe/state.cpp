@@ -37,7 +37,7 @@ ResourceKey species;
 ecology::Traits traits;
 season_view::UniverseView view;
 SpaceContext previousContext=SpaceContext::None;
-std::wstring notice,lastNotice,regionalNotice;
+std::wstring notice,lastNotice,regionalNotice,planetOnlyNotice;
 ULONGLONG noticeExpires=0;
 bool visible=false,open=false,playing=false,saveBlocked=false,separate=false,leaving=false;
 season_view::UniverseOverlay overlay=season_view::UniverseOverlay::None;

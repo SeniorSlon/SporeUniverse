@@ -287,7 +287,10 @@ void advance(){
         }
         cancelIdleShipment(world);
     }
+    using galaxy_stage::ExpeditionNotice;
     expedition::Routes routes;
+    struct CancelledLanding { World& origin; World& destination; };
+    std::vector<CancelledLanding> occupied;
     for(auto& [origin,first]:worldsByPlanetId){
         if(!first.flight)continue;
         const auto id=first.flight->destination;
@@ -297,12 +300,15 @@ void advance(){
         using expedition::Outcome;
         if(outcome==Outcome::Travelling)continue;
         if(outcome!=Outcome::Settled && outcome!=Outcome::AtmospherePrepared){
+            const bool inhabited=outcome==Outcome::ConditionsChanged && target->second.population.count;
             const auto cancelled=outcome==Outcome::OriginLost?L"Экспедиция отменена · отправитель больше не может её поддерживать.":
                 outcome==Outcome::TargetLost?L"Экспедиция отменена · цель недоступна.":
+                inhabited?occupiedNotice(target->second.name,ExpeditionNotice::Journal):
                 L"Экспедиция отменена · условия на "+target->second.name+L" изменились.";
             publishEvent(first,cancelled);
             if(target!=worldsByPlanetId.end())publishEvent(target->second,cancelled);
-            if(first.galaxy==activeGalaxy)regionalNotice=cancelled;
+            if(inhabited)occupied.push_back({first,target->second});
+            else if(first.galaxy==activeGalaxy)regionalNotice=cancelled;
             trace("atlas-expedition-aborted");
             continue;
         }
@@ -315,8 +321,7 @@ void advance(){
         if(first.galaxy==activeGalaxy)regionalNotice=expansion;
         if(selected==origin || selected==id)event=expansion;
         if(prepared)trace("atlas-expedition-atmosphere-prepared");
-        const auto founder=worldsByPlanetId.find(first.lineage.founder);
-        if(founder!=worldsByPlanetId.end() && founder->second.playerFounded)trace("atlas-player-lineage-expanded");
+        if(world.playerColony)trace("atlas-player-lineage-expanded");
         trace("atlas-autonomous-colony");
     }
     auto a=diplomacyCursor?worldsByPlanetId.upper_bound(*diplomacyCursor):worldsByPlanetId.begin();
@@ -360,6 +365,16 @@ void advance(){
             trace("atlas-expedition-launched");
         }
     }
+    // Keep the reason visible for this turn even if the sender launches again.
+    // Both journals retain names up to the input limit and the order of all events.
+    bool regionalCancellation=false;
+    for(auto [origin,destination]:occupied){
+        origin.sceneEvent=destination.sceneEvent=occupiedNotice(destination.name,ExpeditionNotice::Orbit);
+        if(origin.galaxy==activeGalaxy){
+            regionalNotice=occupiedNotice(destination.name,ExpeditionNotice::Journal);
+            regionalCancellation=true;
+        }
+    }
     const auto* viewed=viewingColony?selectedWorld():nullptr;
     const bool oceanEmpty=viewed && !selection::leader(viewed->ecosystem,true);
     if(oceanEmpty || extinctInView){
@@ -367,7 +382,12 @@ void advance(){
     }else if(emergedInView){
         event=L"Одна из океанских линий вышла на сушу.";
     }else if(returnedToOcean)navigate(false);
-    if(!event.empty())notice=std::move(event);
+    if(!event.empty()){
+        // The last planet remains selected on the star map. Its six-second notification
+        // must not hide a cancellation that can be replaced as soon as the next turn.
+        planetOnlyNotice=regionalCancellation?event:std::wstring{};
+        notice=std::move(event);
+    }
     trace("atlas-generation");
     if(!save())return;
     if(visualEvolution){openEditor(*visualEvolution);return;}

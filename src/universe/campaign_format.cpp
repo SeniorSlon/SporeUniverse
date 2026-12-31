@@ -17,6 +17,11 @@ std::wstring fromUtf8(const std::string& value){
     if(size)MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.data(),int(value.size()),result.data(),size);
     return result;
 }
+static bool validColonyHistory(const World& world){
+    return !(world.playerFounded && world.playerColony) &&
+        (!evolution::independentColony(world.lineage,world.playerFounded) || world.playerExpansion);
+}
+
 bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
                   std::set<std::pair<uint32_t,uint32_t>>& relations,std::vector<Galaxy>& regions){
     std::map<uint32_t,World> loaded;
@@ -102,6 +107,8 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
         if(hasFounder){
             if(!(in>>world.playerFounded))return false;
         }else world.playerFounded=world.lineage.fromCell && world.lineage.founder==id;
+        if(version>=CampaignSchema::ColonyHistory &&
+           (!(in>>world.playerColony>>world.playerExpansion) || !validColonyHistory(world)))return false;
         if(version>=CampaignSchema::Habitats && !(in>>world.builtUniverseTribe))return false;
         if(version>=CampaignSchema::Settlements && !(in>>world.builtUniverseCity))return false;
         if(version>=CampaignSchema::DestroyedWorlds && !(in>>world.destroyed))return false;
@@ -250,6 +257,15 @@ bool readCampaign(std::istream& in,std::map<uint32_t,World>& worlds,
     for(const auto& [id,world]:loaded)
         if(world.flight && (!loaded.count(world.flight->destination) || !destinations.insert(world.flight->destination).second))
             return false;
+    if(version<CampaignSchema::ColonyHistory){
+        // A colony can precede its founder in the archive. Reproduce the previous HUD after all worlds load.
+        for(auto& [id,world]:loaded){
+            const auto origin=loaded.find(world.lineage.founder);
+            world.playerColony=!world.playerFounded && id!=world.lineage.founder &&
+                origin!=loaded.end() && origin->second.playerFounded;
+            world.playerExpansion=evolution::independentColony(world.lineage,world.playerFounded);
+        }
+    }
     worlds=std::move(loaded);
     relations=std::move(loadedContacts);
     regions=std::move(loadedGalaxies);
@@ -282,7 +298,9 @@ void writeCampaign(std::ostream& out,const std::map<uint32_t,World>& worldsByPla
             out<<' '<<branch.color;
         }
         out<<' '<<(world.playerHerd?*world.playerHerd+1:0);
-        out<<' '<<world.staffOfLife<<' '<<world.playerFounded<<' '<<world.builtUniverseTribe<<' '<<world.builtUniverseCity
+        if(!validColonyHistory(world))out.setstate(std::ios::failbit);
+        out<<' '<<world.staffOfLife<<' '<<world.playerFounded<<' '<<world.playerColony<<' '<<world.playerExpansion
+           <<' '<<world.builtUniverseTribe<<' '<<world.builtUniverseCity
            <<' '<<world.destroyed<<' '<<world.design.has_value();
         if(world.design)planet_design::write(out,*world.design);
         out<<' '<<world.foodWeb.has_value();

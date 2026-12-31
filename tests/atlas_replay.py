@@ -191,7 +191,7 @@ def campaign_planets(path):
                 header.extend(re.split(r"\s+", line, maxsplit=2 - len(header), flags=re.ASCII))
                 if len(header) >= 2:
                     break
-        if len(header) < 2 or not re.fullmatch(r"GALAXY(?:[1-9]|1[0-7])", header[0]):
+        if len(header) < 2 or not re.fullmatch(r"GALAXY(?:[1-9]|1[0-8])", header[0]):
             raise ValueError(f"Invalid campaign header in {path}. Use a supported galaxy save.")
         count = _campaign_uint32(header[1], "world count", path)
         version = int(header[0][len("GALAXY"):])

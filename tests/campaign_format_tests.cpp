@@ -1,5 +1,6 @@
 #include "../src/universe/campaign_format.h"
 #include "../src/sdk/star_grid.h"
+#include "../src/galaxy_routes.h"
 #include <Spore/Simulator/StarID.h>
 #include <optional>
 #include <sstream>
@@ -41,6 +42,133 @@ bool checkTerraformReload(){
         loaded.water==.375f && loaded.design && loaded.design->orbit==design.orbit &&
         loaded.design->terrain==design.terrain && loaded.design->brushes.size()==1 &&
         loaded.design->brushes.front().tool==planet_design::Tool::Lower;
+}
+
+bool checkColonyHistory(bool foreign){
+    constexpr uint32_t home=42,child=11,other=55;
+    constexpr unsigned crew=evolution::settlementPopulation;
+    std::map<uint32_t,World> worlds;
+    for(auto id:{home,child,other}){
+        auto& w=worlds[id];
+        w.name=id==home?L"Home":id==child?L"Second":L"Other";
+        w.galaxy=17;
+        w.climate={.5f,.8f};
+        w.population.traits={.5f,3};
+        w.population.count=id==child?0:crew;
+        w.species.instanceID=id;
+        w.species.typeID=TypeIDs::crt;
+        w.lineage.founder=id;
+        w.lineage.stage=evolution::Stage::Space;
+        w.playerFounded=id==home;
+    }
+    std::set<std::pair<uint32_t,uint32_t>> contacts;
+    std::vector<Galaxy> galaxies{{17,L"Home"}};
+    const auto save=[&]{
+        std::ostringstream out;
+        writeCampaign(out,worlds,contacts,galaxies);
+        return out?out.str():std::string{};
+    };
+    const auto load=[&](const std::string& data){
+        std::istringstream input(data);
+        return readCampaign(input,worlds,contacts,galaxies);
+    };
+    const auto settle=[&](uint32_t from,uint32_t to){
+        const auto flora=[](const World&){return 6u;};
+        const auto distance=[](uint32_t,uint32_t){return 1.f;};
+        if(expedition::Routes{}.launch(from,worlds.at(from),crew,worlds,flora,distance)!=to)return false;
+        for(unsigned i=1;i<=expedition::travelGenerations;++i){
+            if(!load(save()))return false;
+            auto& source=worlds.at(from);
+            if(!source.flight || source.flight->destination!=to)return false;
+            auto& target=worlds.at(to);
+            const auto expected=i==expedition::travelGenerations?expedition::Outcome::Settled:expedition::Outcome::Travelling;
+            if(expedition::Routes{}.resume(source,source.population.count,&target,flora)!=expected)return false;
+        }
+        return load(save());
+    };
+    constexpr auto seed=evolution::Seed::Frost;
+    const ecology::Asset model{home,TypeIDs::crt,0};
+    {
+        auto& founder=worlds.at(home);
+        founder.cell=seed;
+        founder.lineage.fromCell=true;
+        founder.ecosystem.random=home;
+        auto& team=founder.ecosystem.branches[unsigned(seed)];
+        team.stage=founder.lineage.stage;
+        team.count=crew;
+        team.landModel=model;
+    }
+    if(!settle(home,child) || !worlds.at(home).playerExpansion || !worlds.at(child).playerColony)return false;
+    const auto frostColony=[&](uint32_t id){
+        const auto& world=worlds.at(id);
+        const auto lead=selection::leader(world.ecosystem);
+        return world.cell==seed && world.lineage.fromCell && lead==unsigned(seed) &&
+            world.ecosystem.branches[*lead].landModel==model;
+    };
+    if(!frostColony(child))return false;
+    // These streams contain only legal boolean tokens. The combinations must still be rejected.
+    const auto firstColony=save();
+    const auto history=firstColony.find(" 0 1 0 1 0 0 0 0 0 \"\"");
+    if(history==std::string::npos)return false;
+    for(auto offset:{5,7}){
+        auto invalid=firstColony;
+        invalid[history+offset]=offset==5?'1':'0';
+        if(load(invalid) || save()!=firstColony)return false;
+    }
+    worlds.at(home).playerExpansion=false;
+    std::ostringstream missingGoal;
+    writeCampaign(missingGoal,worlds,contacts,galaxies);
+    if(!missingGoal.fail() || !load(firstColony) || save()!=firstColony)return false;
+    // Restore the GALAXY17 layout of the three fixed, unedited worlds. The colony precedes its origin.
+    std::istringstream current(save());
+    std::string row;
+    std::getline(current,row);
+    std::string legacy="GALAXY17 3\n";
+    for(auto id:{child,home,other}){
+        if(!std::getline(current,row))return false;
+        const auto& w=worlds.at(id);
+        const auto flags=std::string(" 0 ")+(w.playerFounded?"1":"0")+(w.playerColony?" 1":" 0")+
+            (w.playerExpansion?" 1":" 0")+" 0 0 0 0 0 \"\"";
+        const auto pos=row.find(flags);
+        if(pos==std::string::npos)return false;
+        legacy+=row.erase(pos+4,4)+"\n";
+    }
+    std::ostringstream footer;
+    footer<<current.rdbuf();
+    if(!load(legacy+footer.str()) || !worlds.at(home).playerExpansion || !worlds.at(child).playerColony ||
+       worlds.at(other).playerExpansion || worlds.at(other).playerColony)return false;
+    if(!frostColony(child))return false;
+    worlds.at(home).population.count=0;
+    worlds.at(home).ecosystem.branches[unsigned(seed)].count=0;
+    worlds.at(child).population.count=crew;
+    worlds.at(child).ecosystem.branches[unsigned(seed)].count=crew;
+    if(!settle(foreign?other:child,home))return false;
+    const auto& origin=worlds.at(home);
+    const auto& colony=worlds.at(child);
+    if(!origin.playerExpansion || origin.playerFounded || origin.playerColony==foreign ||
+       origin.lineage.founder!=(foreign?other:home) || origin.lineage.settlements || origin.population.count!=12 ||
+       colony.playerFounded || !colony.playerColony || colony.playerExpansion || colony.lineage.founder!=home ||
+       colony.population.count!=crew || worlds.at(other).playerExpansion)return false;
+    if(!foreign && !frostColony(home))return false;
+    // A missing or invalid field must not replace the last valid campaign.
+    const auto before=save();
+    auto damaged=before;
+    const auto pos=damaged.find(" 0 0 1 0 0 0 0 0 0 \"\"");
+    if(pos==std::string::npos)return false;
+    damaged[pos+5]='2';
+    if(load(damaged) || load(before.substr(0,pos+6)) || save()!=before)return false;
+    worlds.at(child).playerFounded=true;
+    std::ostringstream rejected;
+    writeCampaign(rejected,worlds,contacts,galaxies);
+    if(!rejected.fail() || !load(before))return false;
+    if(!foreign){
+        // An unrelated species replaces an extinct colony, not the player's founding world.
+        worlds.at(child).population.count=0;
+        worlds.at(child).ecosystem.branches[unsigned(seed)].count=0;
+        if(!settle(other,child) || worlds.at(child).playerColony || worlds.at(child).playerFounded ||
+           worlds.at(child).lineage.founder!=other || !worlds.at(home).playerExpansion)return false;
+    }
+    return true;
 }
 
 bool checkSectorBounds(){
@@ -113,6 +241,10 @@ bool checkMigration(const std::string& archive,uint32_t planet,uint32_t founder,
 }
 }
 int main(){
+    if(!checkColonyHistory(false) || !checkColonyHistory(true)){
+        std::cerr<<"Recolonization must preserve the original campaign goal and the ancestry of surviving colonies\n";
+        return 1;
+    }
     if(!checkTerraformReload()){
         std::cerr<<"Cancelled terraforming must preserve climate, staff, terrain and orbit on reload\n";
         return 1;

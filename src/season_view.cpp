@@ -108,6 +108,55 @@ struct Canvas {
         DrawTextW(dc,value,-1,&bounds,flags);
         SelectObject(dc,old);
     }
+    void journalEntry(Rect r,const std::wstring& text,COLORREF color){
+        // Even a legal planet name can be wider than the entire second line.
+        // Keep ordinary word wrapping when it fits. Split only the displayed copy.
+        auto old=SelectObject(dc,fonts[1]);
+        RECT bounds{0,0,r.w,r.h};
+        const auto value=text.c_str();
+        const int height=DrawTextW(dc,value,-1,&bounds,DT_CALCRECT|DT_NOPREFIX|DT_WORDBREAK);
+        if((bounds.right<=r.w && height<=r.h) || text.find_first_of(L"\r\n")!=std::wstring::npos){
+            SelectObject(dc,old);
+            label(r,value,1,color,true);
+            return;
+        }
+        // Measure both lines with the same font fallback as the renderer.
+        auto fits=[&](const std::wstring& s){
+            RECT box{};
+            return DrawTextW(dc,s.c_str(),-1,&box,DT_CALCRECT|DT_SINGLELINE|DT_NOPREFIX)>0 && box.right<=r.w;
+        };
+        size_t fit=0,limit=text.size();
+        while(limit-fit>1){
+            const size_t mid=fit+(limit-fit)/2;
+            if(fits(text.substr(0,mid)))fit=mid;
+            else limit=mid;
+        }
+        if(fit && text[fit-1]>=0xd800 && text[fit-1]<=0xdbff)--fit;
+        if(!fit){
+            SelectObject(dc,old);
+            label(r,value,1,color,true);
+            return;
+        }
+        // If even two lines are too short, keep the end of the name visible.
+        auto tail=text.substr(fit);
+        if(!fits(tail)){
+            auto suffix=[&](size_t pos){
+                if(pos<text.size() && text[pos]>=0xdc00 && text[pos]<=0xdfff)++pos;
+                return L"…"+text.substr(pos);
+            };
+            size_t lo=fit,hi=text.size();
+            while(hi-lo>1){
+                const size_t mid=lo+(hi-lo)/2;
+                if(fits(suffix(mid)))hi=mid;
+                else lo=mid;
+            }
+            tail=suffix(hi);
+        }
+        SelectObject(dc,old);
+        const int line=r.h/2;
+        label({r.x,r.y,r.w,line},text.substr(0,fit).c_str(),1,color);
+        label({r.x,r.y+line,r.w,r.h-line},tail.c_str(),1,color);
+    }
 };
 Canvas* canvas=nullptr;
 IDirect3DTexture9* texture=nullptr;
@@ -2355,7 +2404,7 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
                     row.action?inventoryAction(i,view.inventoryTab).x-10:inventoryLeft+inventoryContentWidth;
                 const int width=right-left;
                 if(view.inventoryTab==InventoryTab::Journal){
-                    canvas->label({left,y+2,width,45},row.name.c_str(),1,ink,true);
+                    canvas->journalEntry({left,y+2,width,45},row.name,ink);
                 }else{
                     canvas->label({left,y,width,23},row.name.c_str(),1,ink);
                     canvas->label({left,y+22,width,29},row.status.c_str(),0,pale,true);
@@ -2427,7 +2476,7 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
             if(!view.sceneEvent.empty() || !view.deathReport.empty()){
                 const auto report=sceneReport(view.microscope);
                 workshopPanel(*canvas,report);
-                canvas->label({35,report.y+7,595,26},view.sceneEvent.c_str(),0,ink,true);
+                canvas->label({35,report.y+7,595,26},view.sceneEvent.c_str(),0,ink);
                 if(view.sceneEvent!=view.deathReport)
                     canvas->label({35,report.y+33,595,26},view.deathReport.c_str(),0,gold,true);
             }

@@ -217,7 +217,7 @@ void exit(){
     appliedPlanetDesign.reset();
     nearbyStars.clear();starIndex=0;
     editor.reset();campaign.reset();selected.reset();
-    species={};traits={};notice.clear();lastNotice.clear();noticeExpires=0;regionalNotice.clear();saveFile.clear();
+    species={};traits={};notice.clear();lastNotice.clear();noticeExpires=0;regionalNotice.clear();planetOnlyNotice.clear();saveFile.clear();
     worldsByPlanetId.clear();diplomacyCursor.reset();surveyedSystems.clear();contacts.clear();worlds.clear();view={};
     surveys.clear();queuedSystems.clear();systemPositions.clear();
     galaxies.clear();activeGalaxy=0;universeOpen=terraforming=false;universeSelection=0;
