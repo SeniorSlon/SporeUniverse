@@ -115,8 +115,8 @@ def run(options):
     validate()
     jobs = [(case, *arguments(case, options)) for case in dict.fromkeys(options.cases)]
     if "flood" in options.cases or "landing" in options.cases:
-        if options.planet < 1:
-            raise ValueError("--planet must be positive")
+        from atlas_replay import check_surface
+        check_surface(options.surface, options.planet)
     if options.game and not (options.game / "SporeApp.exe").is_file():
         raise ValueError("--game must point to SporebinEP1 containing SporeApp.exe")
     from core_campaign_e2e import running

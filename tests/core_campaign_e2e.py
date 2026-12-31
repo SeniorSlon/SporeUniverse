@@ -15,6 +15,7 @@ import subprocess
 import time
 
 from PIL import Image, ImageChops, ImageStat
+from atlas_trace import AtlasTrace
 from first_season_e2e import Driver
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -228,18 +229,24 @@ class Run:
         user.GetWindowThreadProcessId(user.GetForegroundWindow(), ctypes.byref(owner))
         return owner.value == self.canvas.pid
 
-    def start(self):
+    def start(self, *, trace_path=None):
         if running():
             raise RuntimeError("Close the running game before this isolated playtest")
-        if self.log.exists():
-            number = len(list(self.output.glob("session-*.log"))) + 1
-            shutil.move(self.log, self.output / f"session-{number}.log")
-        (ATLAS / "core-ship.log").unlink(missing_ok=True)
         for attempt in range(2):
+            # The previous process may still write between the timeout and stop().
+            if self.log.exists():
+                # archived_home reads session-1.log from the first completed launch.
+                prefix = "slot-timeout" if attempt else "session"
+                number = 1
+                while (self.output / f"{prefix}-{number}.log").exists():
+                    number += 1
+                shutil.move(self.log, self.output / f"{prefix}-{number}.log")
+            (ATLAS / "core-ship.log").unlink(missing_ok=True)
+            trace = AtlasTrace(trace_path) if trace_path is not None else None
             self.launch()
             try:
                 self.load()
-                return
+                return trace
             except TimeoutError:
                 if attempt or self.log.exists():
                     raise

@@ -32,7 +32,7 @@ class CombinedTests(unittest.TestCase):
                 gate.inputs("fake-tree", name)
                 files = tree.call_args.args[0]
                 self.assertIn("tests/build_sdk.py", files)
-                for helper in ("tests/atlas_replay.py", "tests/atlas_water.py"):
+                for helper in ("tests/atlas_replay.py", "tests/atlas_water.py", "tests/slot_card.py"):
                     self.assertEqual(helper in files, name in (None, "atlas_lineage"))
                 for driver, path in zip(drivers, paths):
                     self.assertEqual(path in files, name is None or driver in (name, "core_campaign", "game"))
