@@ -1,6 +1,6 @@
 """Local Steve encounter regression on the Segeld fixture (Windows)."""
 import argparse
-from e2e import checkpoint, probe_option
+from e2e import archived_home, checkpoint, core_state, probe_option
 import _winapi
 from contextlib import ExitStack, contextmanager
 import ctypes
@@ -361,11 +361,7 @@ class Run:
         wait("stock Space flight controls", hud)
 
     def state(self):
-        if self.log.exists():
-            rows = self.log.read_text().splitlines()
-            if rows and len(rows[-1].split()) == 7:
-                return rows[-1].split()
-        return [""] * 7
+        return core_state(self.log)
 
     def until(self, label, predicate, timeout=35):
         print(label, flush=True)
@@ -652,10 +648,7 @@ def execute(fixture, replay=None, built_probe=False, *, after_decline=False, cor
         else:
             profile, atlas, dll = replay / "Spore", replay / "SporeLivingPlanet", replay / "LivingPlanet.dll"
         before = set() if corrupt_atlas else set((replay / "before.tsv").read_text().splitlines())
-        rows = (replay / "session-1.log").read_text().splitlines()
-        if not rows or len(rows[0].split()) != 7:
-            raise ValueError("Missing campaign identity in the archived session log")
-        home = rows[0].split()[5]
+        home = archived_home(replay / "session-1.log")
         if ((not corrupt_atlas and len(before) <= 1000) or not home.isdecimal() or not atlas.is_dir()
                 or (not after_decline and not (atlas / f"galaxy-stage-{home}.sav").is_file())
                 or not (profile / "Games/Game0/Segeld.spo").is_file() or not dll.is_file()):

@@ -21,6 +21,36 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT).decode("utf8").rstrip("\r\n")
 
 
+def complete_rows(path, offset=0):
+    """Yield byte positions and complete records. Leave the unfinished tail on disk."""
+    if not path.exists():
+        return
+    with path.open("rb") as stream:
+        if offset:
+            # The initial offset may fall inside a record from an earlier session.
+            stream.seek(offset - 1)
+            if stream.read(1) != b"\n" and not stream.readline().endswith(b"\n"):
+                return
+        for raw in stream:
+            if not raw.endswith(b"\n"):
+                break
+            yield stream.tell(), raw.decode("utf8").rstrip("\r\n")
+
+
+def archived_home(path):
+    first = next(complete_rows(path), None)
+    if first is None or len(first[1].split()) != 7:
+        raise ValueError("Missing complete campaign identity in session-1.log. Choose a finished archive.")
+    return first[1].split()[5]
+
+
+def core_state(path):
+    fields = [""] * 7
+    for _, line in complete_rows(path):
+        fields = line.split()
+    return fields if len(fields) == 7 else [""] * 7
+
+
 def checkpoint(name):
     print("E2E-check", name, flush=True)
 

@@ -9,6 +9,7 @@ from pathlib import Path
 import time
 from types import SimpleNamespace
 
+from e2e import complete_rows
 from game_e2e import BackgroundCanvas, registration_dialog_scale
 
 MENU = ('opener','new','continue_game','legacy_entry')
@@ -101,18 +102,16 @@ class Test:
         self.start=time.monotonic()
 
     def row(self):
-        if not self.path.exists():
-            return self.state
-        with self.path.open('r',encoding='utf-8') as file:
-            file.seek(self.offset)
-            for line in file:
-                state=read_row(line)
-                if state:
-                    assert state.event!='invalid_save' and (state.event!='save_failed' or self.allow_save_failure),vars(state)
-                    assert state.stray==0,vars(state)
-                    self.events[state.event]=state.tick
-                    self.state=state
-            self.offset=file.tell()
+        for offset, line in complete_rows(self.path, self.offset):
+            self.offset = offset
+            state = read_row(line)
+            if state:
+                if state.event == 'invalid_save' or (state.event == 'save_failed' and not self.allow_save_failure):
+                    raise AssertionError(vars(state))
+                if state.stray:
+                    raise AssertionError(vars(state))
+                self.events[state.event] = state.tick
+                self.state = state
         return self.state
 
     def wait(self,description,predicate,timeout=18):
