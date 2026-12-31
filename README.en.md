@@ -63,7 +63,7 @@ If you're back in orbit, click **К поверхности** (Go to surface). On
 <summary>What if my cells stay in the ocean or I can't see the herd?</summary>
 
 - **Мало воды (Low water).** From orbit, open **Терраформирование** (Terraforming) and raise **Вода** (Water). You need at least 18% to seed cells and 25% for them to reach land.
-- **Мало воздуха (Low atmosphere).** Click **На орбиту** (Return to orbit) → **Терраформирование** (Terraforming). Raise **Атмосфера** (Atmosphere) to at least 32% and resume time.
+- **Мало воздуха (Low atmosphere).** Click **На орбиту** (Return to orbit) → **Терраформирование** (Terraforming). Cells can live in the ocean without an atmosphere. To reach land, raise **Атмосфера** (Atmosphere) to at least 32% and resume time. The panel rounds to whole percentages. If air or water is just below the threshold, the orbital hint will suggest increasing it by one more step. The temperature hint applies to the leading line. Another line may reach land first.
 - **Мало особей (Too few cells).** A cell lineage needs at least 30 individuals to gain progress toward land.
 - **No herd yet.** Give the terrain time to load. You can stay where you landed.
 - **Flooded coast.** Pause time and lower **Вода** (Water) one step at a time in Terraforming until there's dry ground above the shoreline for a nest. Water estimates ocean coverage across the whole planet, so the two hemispheres may look different. **Суша** (Land) counts the entire land population of this lineage.

@@ -136,6 +136,36 @@ int main(){
         assert(!selection::introduceOcean(legacy,Seed::Ocean));
         assert(selection::population(legacy)==countBefore && selection::valid(legacy));
     }
+    const galaxy_ecology::Climate airless{.5f,0.f};
+    assert(galaxy_ecology::habitat(airless,traits(Seed::Ocean),0)<selection::collapseFitness);
+    for(unsigned seed=1;seed<=5;++seed){
+        auto cells=selection::found(Seed::Ocean,seed);
+        auto stock=galaxy_ocean::initialFood;
+        for(unsigned turn=0;turn<5;++turn){
+            galaxy_ocean::advance(stock,selection::population(cells,true),oceanWater,airless.temperature);
+            const auto food=galaxy_ocean::selectionFood(stock,oceanWater);
+            const auto quality=selection::oceanFitness(cells,airless,oceanWater,food);
+            assert(quality>=selection::collapseFitness);
+            assert(habitatRequirement(Stage::Cell,oceanWater,airless.atmosphere,0,quality)==Requirement::Atmosphere);
+            selection::advance(cells,airless,0,oceanWater,food);
+            assert(!selection::develop(cells,airless,0,oceanWater,0));
+        }
+        assert(selection::population(cells,true)==52);
+        assert(selection::oceanFitness(cells,airless,oceanWater,galaxy_ocean::selectionFood(stock,oceanWater))
+               >=selection::collapseFitness);
+        for(const auto& line:cells.branches)assert(!line.progress);
+    }
+    auto mixedOcean=selection::found(Seed::Ocean,1);
+    const auto fed=selection::oceanFitness(mixedOcean,airless,oceanWater,3);
+    assert(fed>selection::oceanFitness(mixedOcean,airless,oceanWater,0));
+    assert(selection::oceanFitness(mixedOcean,airless,.05f,0)<selection::collapseFitness);
+    assert(selection::oceanFitness(mixedOcean,airless,.2f,0)>=selection::collapseFitness);
+    selection::Branch animal;
+    animal.stage=Stage::Creature;
+    assert(selection::introduce(mixedOcean,animal));
+    assert(selection::oceanFitness(mixedOcean,airless,oceanWater,3)==fed);
+    assert(!selection::oceanFitness(selection::Ecosystem{},airless,oceanWater,3));
+
     auto earlyCells=selection::found(Seed::Ocean,1);
     auto oceanStock=galaxy_ocean::initialFood;
     for(unsigned generation=0;generation<2;++generation){
