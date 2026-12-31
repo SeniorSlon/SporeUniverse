@@ -55,6 +55,13 @@ def checkpoint(name):
     print("E2E-check", name, flush=True)
 
 
+def parse_game_args(parser):
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("Game checks need Python assertions. Remove -O or -OO and unset PYTHONOPTIMIZE.")
+    return args
+
+
 def probe_option(parser):
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--built-probe", action="store_const", const=PROBE,

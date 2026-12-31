@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import time
 
+from e2e import parse_game_args
 from first_season_e2e import Driver
 
 
@@ -67,5 +68,5 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pid', type=int, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    args = parser.parse_args()
+    args = parse_game_args(parser)
     run(args.pid, args.output)

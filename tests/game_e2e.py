@@ -9,6 +9,7 @@ from pathlib import Path
 import secrets
 import time
 from types import SimpleNamespace
+from e2e import parse_game_args
 from PIL import Image, ImageStat
 
 KEYS = {"ENTER": 13, "F9": 0x78, "ESC": 0x1B, "F6": 0x75, "F7": 0x76, "F8": 0x77, "SPACE": 0x20, "TAB": 0x09,
@@ -533,7 +534,7 @@ def main():
     parser.add_argument("--pid", type=int, help="Reuse the specified Spore test process")
     parser.add_argument("--form",type=int,choices=(1,2),default=1)
     parser.add_argument("--fresh",action="store_true",help="Use new-sector entry, retaining all old slots")
-    args=parser.parse_args()
+    args=parse_game_args(parser)
     run=Campaign(args.output,args.pid)
     try:
         run.tour(args.form,args.fresh)
