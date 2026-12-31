@@ -118,10 +118,11 @@ std::wstring planetGoal(const World& world){
     }
     if(!p.count)return canIntroduce(world,true)?L"Посей клетки или подсели наземный вид.":
         L"Добавь воды для клеток или подсели наземный вид.";
+    const auto flora=availableFlora(world);
+    if(lineage.stage==Stage::Space)return expeditionGoal(world,leadingPopulation(world),flora);
     auto conditions=world.climate;
     if(lineage.stage==Stage::Cell)conditions.atmosphere=std::max(conditions.atmosphere,.56f);
     const auto bonus=lineage.fromCell && lineage.stage<Stage::Civilization?0u:std::min(4u,lineage.exchanges);
-    const auto flora=availableFlora(world);
     const auto suitability=ecology::habitat(conditions,p.traits,flora+bonus);
     switch(evolution::habitatRequirement(lineage.stage,world.water,world.climate.atmosphere,flora,suitability)){
     case Requirement::Water:return L"Для развития нужно больше воды.";
@@ -138,14 +139,6 @@ std::wstring planetGoal(const World& world){
             return L"Выход в космос начнётся после доставки материалов.";
     }
     if(suitability<evolution::viableHabitat)return L"Для роста популяции подбери температуру и атмосферу.";
-    if(lineage.stage==Stage::Space){
-        if(leadingPopulation(world)<evolution::settlementPopulation)
-            return L"Экспедиция · Нужно "+std::to_wstring(evolution::settlementPopulation)+L" особей в ведущей линии.";
-        if(world.playerFounded && lineage.progress<evolution::expeditionReadiness)
-            return L"Экспедиция · Подготовка "+std::to_wstring(lineage.progress)+L"%. Продолжи разведку.";
-        return world.playerFounded?L"Экспедиция · Ищет мир, где сможет подготовить атмосферу.":
-            L"Экспедиция · Ищет пригодный мир в разведанных системах.";
-    }
     const auto minimum=evolution::stagePopulation[unsigned(lineage.stage)];
     if(leadingPopulation(world)<minimum)
         return L"Для развития нужно "+std::to_wstring(minimum)+L" особей в ведущей линии.";

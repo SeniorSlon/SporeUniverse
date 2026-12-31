@@ -12,6 +12,8 @@
 
 **Watch settlements grow.** Tribal and industrial communities produce and transport food and materials. Their stocks and deliveries affect progression. Spacefaring species can launch expeditions and establish colonies when conditions permit.
 
+**Prepare an expedition.** With 70 individuals in its leading lineage, a spacefaring species can depart for a suitable world in an explored system. For a lineage you founded, readiness to change a destination’s atmosphere grows when the generation calculation yields at least 80 individuals in that lineage and habitat suitability on the home planet reaches 72% or more. At 75 individuals the search can continue while preparation stalls. Check temperature, atmosphere and food at home. Scouting reveals new targets. At 100% readiness an expedition can also raise the destination’s atmosphere to 56% if that makes it suitable for settlement.
+
 ## Troubleshooting
 
 | Symptom | What to check |

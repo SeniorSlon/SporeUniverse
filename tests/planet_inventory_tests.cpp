@@ -5,7 +5,43 @@
 
 using namespace native_galaxy::detail;
 
+bool checkExpeditionGoal(){
+    World world;
+    world.lineage.stage=evolution::Stage::Space;
+    world.lineage.progress=40;
+    world.playerFounded=true;
+    world.climate={.5f,.40f};
+    const auto goal=[&](unsigned count){return expeditionGoal(world,count,0);};
+    if(goal(69)!=L"Экспедиция · Нужно 70 особей в ведущей линии." ||
+       goal(70)!=L"Ищем пригодный мир. Смена атмосферы 40%\nНужно 80 особей" ||
+       goal(75)!=goal(70) || goal(79)!=goal(70) ||
+       goal(80)!=L"Поиск пригодного мира\nПодготовка смены атмосферы · 40%")return false;
+    world.climate.atmosphere=.3f;
+    if(goal(80)!=L"Ищем пригодный мир. Смена атмосферы 40%\nНужно 72% пригодности среды" ||
+       goal(75)!=L"Ищем пригодный мир. Смена атмосферы 40%\nНужно 80 особей и 72% пригодности среды")return false;
+    world.climate.atmosphere=0.f;
+    if(goal(75)!=L"Ищем пригодный мир. Смена атмосферы 40%\nНужно 80 особей и 72% пригодности среды")return false;
+    world.climate.atmosphere=.3f;
+    world.lineage.exchanges=4;
+    if(goal(80)!=L"Поиск пригодного мира\nПодготовка смены атмосферы · 40%")return false;
+    world.lineage.fromCell=true;
+    world.population.count=99;
+    world.climate.atmosphere=.6f;
+    world.lineage.exchanges=0;
+    if(goal(79)!=L"Поиск пригодного мира\nПодготовка смены атмосферы · 40%")return false;
+    world.climate.atmosphere=.40f;
+    if(goal(80)!=L"Ищем пригодный мир. Смена атмосферы 40%\nНужно 80 особей")return false;
+    world.lineage.progress=evolution::expeditionReadiness;
+    if(goal(70)!=L"Поиск мира для колонии\nСмена атмосферы доступна.")return false;
+    world.playerFounded=false;
+    return goal(70)==L"Экспедиция · Ищет пригодный мир в разведанных системах.";
+}
+
 int main(){
+    if(!checkExpeditionGoal()){
+        std::cerr<<"Expedition hint disagrees with dispatch or atmosphere preparation\n";
+        return 1;
+    }
     using A=season_view::UniverseAction;
     using Query=season_view::PointerQuery;
     season_view::UniverseView hud{};

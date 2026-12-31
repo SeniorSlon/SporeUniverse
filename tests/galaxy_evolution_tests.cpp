@@ -339,6 +339,22 @@ int main(){
     assert(contact(ocean,existingEmpire,80,80,1,5));
     assert(canSettle(ocean,waterLife.count,.87f));
     assert(!canSettle(ocean,waterLife.count,.52f));
+    {
+        Lineage stalled{Stage::Space,40};
+        galaxy_ecology::Population stable{75,0,{.5f,1},0};
+        const galaxy_ecology::Climate mild{.5f,.40f};
+        for(unsigned turn=0;turn<50;++turn){
+            advance(stalled,stable,mild,0,.5f);
+            assert(stable.count==75 && stalled.progress==40);
+        }
+        assert(settlementPlan(stalled,stable.count,stable.traits,mild,0,true));
+        assert(!settlementPlan(stalled,stable.count,stable.traits,{.5f,.1f},0,true));
+        stable.count=preparationPopulation;
+        advanceProgress(stalled,stable,{.5f,.35f},0,.5f);
+        assert(stalled.progress==40);
+        advanceProgress(stalled,stable,mild,0,.5f);
+        assert(stalled.progress==44);
+    }
     constexpr uint32_t newWorldId=124715012;
     constexpr unsigned newWorldPopulation=78;
     const Lineage firstExpedition{Stage::Space,expeditionReadiness,46,true,newWorldId,5,0};

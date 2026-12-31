@@ -16,6 +16,7 @@ constexpr float emergenceAtmosphere=.32f;
 inline constexpr std::array<unsigned,4> stagePopulation{emergencePopulation,55,62,70};
 inline constexpr std::array<unsigned,4> stageProgress{emergenceProgress,32,44,53};
 constexpr unsigned settlementPopulation=70;
+constexpr unsigned preparationPopulation=80;
 constexpr unsigned expeditionReadiness=100;
 constexpr float settlementHabitat=.72f;
 constexpr float settlementAtmosphere=.56f;
@@ -89,7 +90,7 @@ inline bool advanceProgress(Lineage& line,const galaxy_ecology::Population& popu
     const unsigned bonus=std::min(4u,line.exchanges);
     const float suitability=galaxy_ecology::habitat(populationClimate(line.stage,climate),population.traits,flora+bonus);
     if(line.stage==Stage::Space){
-        if(population.count>=80 && suitability>=settlementHabitat)
+        if(population.count>=preparationPopulation && suitability>=settlementHabitat)
             line.progress=std::min(expeditionReadiness,line.progress+4u+bonus);
         return false;
     }
