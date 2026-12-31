@@ -385,14 +385,8 @@ bool canIntroduce(const World& world,bool aquatic){
 void prepareEcosystem(World& world,uint32_t planet){
     if(!world.lineage.fromCell){
         world.playerHerd.reset();
-        world.ecosystem={};
-        world.ecosystem.random=planet?planet:1;
-        auto& resident=world.ecosystem.branches[unsigned(world.cell)];
-        resident.count=world.population.count;
-        resident.temperature=world.population.traits.temperature;
-        resident.stage=world.lineage.stage;
-        resident.progress=world.lineage.progress;
-        resident.landModel={world.species.instanceID,world.species.typeID,world.species.groupID};
+        world.ecosystem=selection::residentEcosystem(world.population,world.lineage,
+            {world.species.instanceID,world.species.typeID,world.species.groupID},world.cell,planet);
         world.lineage.fromCell=true;
     }
 }

@@ -96,6 +96,35 @@ int main(){
     using selection::LossCause;
     const galaxy_ecology::Climate oceanClimate{.5f,.65f};
     constexpr float oceanWater=.6f;
+    for(unsigned mobility:{1u,2u,3u}){
+        galaxy_ecology::Population animals;
+        galaxy_ecology::found(animals,{.42f,mobility});
+        const Lineage resident{Stage::Creature,7};
+        const galaxy_ecology::Asset model{42,17,9};
+        auto habitat=selection::residentEcosystem(animals,resident,model,Seed::Ocean,19);
+        assert(selection::introduceOcean(habitat,Seed::Ocean));
+        assert(selection::valid(habitat) && selection::population(habitat,true)==selection::introductionSize);
+        const auto lead=selection::leader(habitat);
+        assert(lead);
+        const auto& branch=habitat.branches[*lead];
+        assert(branch.count==animals.count && branch.landModel==model);
+        assert(branch.stage==resident.stage && branch.progress==resident.progress);
+        const auto after=selection::traits(branch);
+        assert(after.mobility==mobility && after.temperature==animals.traits.temperature);
+        assert(galaxy_ecology::habitat(oceanClimate,after,0)==galaxy_ecology::habitat(oceanClimate,animals.traits,0));
+    }
+    {
+        galaxy_ecology::Population cells;
+        galaxy_ecology::found(cells,traits(Seed::Ocean));
+        auto legacy=selection::residentEcosystem(cells,{Stage::Cell},{},Seed::Frost,0);
+        assert(legacy.random==1 && legacy.branches[unsigned(Seed::Frost)].count==cells.count);
+        auto& branch=legacy.branches[unsigned(Seed::Frost)];
+        branch.count=selection::habitatCapacity;
+        assert(selection::introduceOcean(legacy,Seed::Ocean));
+        const auto countBefore=selection::population(legacy);
+        assert(!selection::introduceOcean(legacy,Seed::Ocean));
+        assert(selection::population(legacy)==countBefore && selection::valid(legacy));
+    }
     auto earlyCells=selection::found(Seed::Ocean,1);
     auto oceanStock=galaxy_ocean::initialFood;
     for(unsigned generation=0;generation<2;++generation){
