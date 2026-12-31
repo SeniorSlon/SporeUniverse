@@ -9,7 +9,7 @@ from pathlib import Path
 import time
 from types import SimpleNamespace
 
-from e2e import complete_rows
+from e2e import complete_rows, parse_game_args
 from game_e2e import BackgroundCanvas, registration_dialog_scale
 
 MENU = ('opener','new','continue_game','legacy_entry')
@@ -356,7 +356,7 @@ def main():
     parser.add_argument('--resume-midway',action='store_true')
     parser.add_argument('--expect-size',choices=('1280x720','960x540'))
     parser.add_argument('--output',required=True)
-    run=Test(parser.parse_args())
+    run=Test(parse_game_args(parser))
     try:
         run.test()
     except Exception as exc:

@@ -8,6 +8,7 @@ import json
 import math
 import time
 
+from e2e import parse_game_args
 from evolution_e2e import FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_READ, INVALID_HANDLE_VALUE, OPEN_EXISTING
 from first_season_e2e import Test, orientation
 
@@ -171,7 +172,7 @@ if __name__ == '__main__':
     parser.add_argument('--output', required=True)
     parser.add_argument('--legacy-first', action='store_true')
     parser.add_argument('--retry-rescue', action='store_true')
-    run = FlightTest(parser.parse_args())
+    run = FlightTest(parse_game_args(parser))
     try:
         run.test()
         run.report['passed'] = True

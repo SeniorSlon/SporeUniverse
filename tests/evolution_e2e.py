@@ -8,6 +8,7 @@ import json
 import math
 import time
 
+from e2e import parse_game_args
 from first_season_e2e import Test, orientation
 
 GENERIC_READ = 0x80000000
@@ -234,7 +235,7 @@ if __name__ == '__main__':
     parser.add_argument('--start-active', action='store_true', help='start at the first intro page after a manual wheel entry')
     parser.add_argument('--retry-rescue-save', action='store_true')
     parser.add_argument('--output', required=True)
-    run = EvolutionTest(parser.parse_args())
+    run = EvolutionTest(parse_game_args(parser))
     try:
         run.test()
         run.report['passed'] = True
