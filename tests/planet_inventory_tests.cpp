@@ -164,6 +164,34 @@ bool checkFoodForecast(){
     return forecastWildlife(world,next).grazed==0 && !next.plants && world.population.count==12;
 }
 
+bool checkSpeciesIntroduction(){
+    season_view::UniverseView panel{};
+    panel.inventoryTab=InventoryTab::Species;
+    const auto check=[&](SpaceContext context,bool landable,bool enabled,const wchar_t* expected){
+        panel.milestone.clear();
+        speciesIntroduction(panel,context,landable);
+        return panel.enabled[size_t(UniverseAction::InventoryIntroduce)]==enabled && panel.milestone==expected;
+    };
+    if(!check(SpaceContext::SolarSystem,true,true,L"Здесь показаны виды планеты. Чтобы добавить вид, открой вкладку «Добавить».") ||
+       !check(SpaceContext::SolarSystem,false,false,L"Чтобы добавить вид, выбери каменистую планету.") ||
+       !check(SpaceContext::Galaxy,true,false,L"Открой состав каменистой планеты на орбите.") ||
+       !check(SpaceContext::None,true,false,L"Открой состав каменистой планеты на орбите.") ||
+       !check(SpaceContext::Planet,true,false,L"Чтобы добавить новый вид, поднимись на орбиту."))return false;
+    panel.readOnly=true;
+    if(!check(SpaceContext::SolarSystem,true,false,L"Запись отключена. Проверь сохранение кампании."))return false;
+    panel.readOnly=false;
+    panel.milestone=L"Состав сохранён.";
+    for(bool landable:{true,false}){
+        speciesIntroduction(panel,SpaceContext::SolarSystem,landable);
+        if(panel.milestone!=L"Состав сохранён." ||
+           panel.enabled[size_t(UniverseAction::InventoryIntroduce)]!=landable)return false;
+    }
+    panel.inventoryTab=InventoryTab::Ecology;
+    if(!check(SpaceContext::SolarSystem,true,true,L""))return false;
+    panel.inventoryTab=InventoryTab::Library;
+    return check(SpaceContext::SolarSystem,true,false,L"");
+}
+
 int main(){
     if(!checkCellStatus()){
         std::cerr<<"Orbit must separate ocean survival from the requirements for reaching land\n";
@@ -187,6 +215,10 @@ int main(){
        plantHint(SpaceContext::Galaxy)!=L"Открой состав планеты на орбите." ||
        plantHint(SpaceContext::None)!=plantHint(SpaceContext::Galaxy)){
         std::cerr<<"Empty plant hint does not follow the available inventory route\n";
+        return 1;
+    }
+    if(!checkSpeciesIntroduction()){
+        std::cerr<<"Species hint or introduction availability disagrees with planet inventory\n";
         return 1;
     }
     using A=season_view::UniverseAction;

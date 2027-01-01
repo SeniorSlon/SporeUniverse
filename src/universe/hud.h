@@ -54,6 +54,17 @@ inline void sceneEvents(season_view::UniverseView& panel,const World& world){
     panel.sceneEvent=panel.microscope?world.oceanEvent:world.sceneEvent;
     panel.deathReport=world.deathReport;
 }
+inline void speciesIntroduction(season_view::UniverseView& panel,SpaceContext context,bool landable){
+    const bool available=panel.inventoryTab!=InventoryTab::Library && !panel.readOnly &&
+        context==SpaceContext::SolarSystem && landable;
+    panel.enabled[size_t(UniverseAction::InventoryIntroduce)]=available;
+    if(panel.inventoryTab!=InventoryTab::Species || !panel.milestone.empty())return;
+    if(!landable)panel.milestone=L"Чтобы добавить вид, выбери каменистую планету.";
+    else if(panel.readOnly)panel.milestone=L"Запись отключена. Проверь сохранение кампании.";
+    else if(context==SpaceContext::Planet)panel.milestone=L"Чтобы добавить новый вид, поднимись на орбиту.";
+    else if(!available)panel.milestone=L"Открой состав каменистой планеты на орбите.";
+    else panel.milestone=L"Здесь показаны виды планеты. Чтобы добавить вид, открой вкладку «Добавить».";
+}
 void refresh(SpaceContext context);
 Orbit layout(float width,float height);
 }

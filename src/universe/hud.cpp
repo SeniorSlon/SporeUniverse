@@ -498,9 +498,7 @@ void refresh(SpaceContext context){
             view.system.empty()?L"Состав планеты":L"Система «"+view.system+L"» · Состав планеты";
         view.inventoryTab=inventoryTab;
         view.milestone=inventoryFeedback;
-        if(view.milestone.empty() && inventoryTab==InventoryTab::Species)
-            view.milestone=surface?L"Чтобы добавить новый вид, поднимись на орбиту.":
-                L"Здесь показаны виды планеты. Чтобы добавить вид, открой вкладку «Добавить».";
+        speciesIntroduction(view,context,landable);
         if(view.milestone.empty() && inventoryTab==InventoryTab::Introduce)
             view.milestone=L"Выбери устойчивость и сохрани копию вида в редакторе.";
         if(view.milestone.empty() && library)
@@ -536,7 +534,6 @@ void refresh(SpaceContext context){
         allow(UniverseAction::Previous,inventoryPage>0);
         allow(UniverseAction::Next,inventoryPage+1<pages);
         allow(UniverseAction::InventoryCancelPreview,inventoryPreview.has_value());
-        allow(UniverseAction::InventoryIntroduce,!library && !saveBlocked && context==SpaceContext::SolarSystem && rocky(*record));
         allow(UniverseAction::InventoryCreateSpecies,library && !saveBlocked);
     }
     if(overlay==season_view::UniverseOverlay::Summary){
