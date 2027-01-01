@@ -23,7 +23,6 @@ void publishDeath(World& world,std::wstring entry){
     publishEvent(world,std::move(entry));
     world.deathReport=world.sceneEvent;
 }
-food::Conditions foodConditions(const World& world){return {world.climate,world.water};}
 unsigned availableFlora(const World& world){
     constexpr unsigned biomassPerSlot=18, ecosystemSlots=9;
     return world.foodWeb?std::min(ecosystemSlots,(world.foodWeb->plants+biomassPerSlot-1)/biomassPerSlot):world.plants;

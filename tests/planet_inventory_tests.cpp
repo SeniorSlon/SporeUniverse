@@ -1,6 +1,7 @@
 #include "../src/universe/map_hud.h"
 #include "../src/universe/inventory.h"
 #include "../src/universe/hud.h"
+#include "../src/universe/wildlife.h"
 #include <iostream>
 
 using namespace native_galaxy::detail;
@@ -109,6 +110,60 @@ bool checkSceneEvents(){
     return panel.sceneEvent.empty() && panel.deathReport.empty() && !panel.hasSeparateDeathReport();
 }
 
+bool checkFoodForecast(){
+    World world;
+    world.climate={.5f,.65f};
+    world.water=.6f;
+    world.foodWeb=food::initial(2,1);
+    world.lineage.stage=evolution::Stage::Creature;
+    world.population.count=12;
+    auto next=*world.foodWeb;
+    const auto wild=forecastWildlife(world,next);
+    if(next.plants!=43)return false;
+    world.playerFounded=true;
+    next=*world.foodWeb;
+    const auto total=forecastWildlife(world,next);
+    if(next.plants!=42 || total.grazed!=wild.grazed+1)return false;
+    // At 37 plants, feeding before growth would reduce growth by one.
+    for(unsigned plants:{36u,37u}){
+        auto restored=*world.foodWeb;
+        restored.plants=plants;
+        if(!food::intervene(restored,food::Intervention::RestorePlants))return false;
+        auto expected=restored;
+        food::advance(expected,foodConditions(world));
+        food::forage(expected.plants,12);
+        forecastWildlife(world,restored);
+        if(!(restored==expected) || restored.plants!=(plants==36?102u:104u) || world.foodWeb->plants!=36)return false;
+    }
+    world.playerFounded=false;
+    world.lineage.fromCell=true;
+    auto& branches=world.ecosystem.branches;
+    branches[0].stage=evolution::Stage::Creature;
+    branches[0].count=7;
+    branches[1].stage=evolution::Stage::Creature;
+    branches[1].count=6;
+    branches[2].stage=evolution::Stage::Cell;
+    branches[2].count=24;
+    next=*world.foodWeb;
+    forecastWildlife(world,next);
+    if(next.plants!=41)return false;
+    world.wildlifeHabitat.emplace();
+    world.wildlifeAdvanced=evolution::generationSeconds;
+    next=food::initial(2,0);
+    forecastWildlife(world,next);
+    if(next.plants!=34)return false;
+    world.plantStocks.emplace();
+    auto stocks=*world.plantStocks;
+    stocks[0].biomass=18;
+    auto grown=stocks;
+    species_habitat::advance(grown,foodConditions(world));
+    next={18};
+    forecastWildlife(world,next,nullptr,nullptr,&stocks);
+    if(next.plants!=species_habitat::biomass(grown)-2 || stocks[0].biomass!=18)return false;
+    next={};
+    return forecastWildlife(world,next).grazed==0 && !next.plants && world.population.count==12;
+}
+
 int main(){
     if(!checkCellStatus()){
         std::cerr<<"Orbit must separate ocean survival from the requirements for reaching land\n";
@@ -116,6 +171,10 @@ int main(){
     }
     if(!checkSceneEvents()){
         std::cerr<<"The second event must show only the selected world's last distinct loss\n";
+        return 1;
+    }
+    if(!checkFoodForecast()){
+        std::cerr<<"Food forecast disagrees with generation order or changed the planet\n";
         return 1;
     }
     using A=season_view::UniverseAction;

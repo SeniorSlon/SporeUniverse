@@ -50,21 +50,16 @@ const wchar_t* branchLoss(selection::LossCause cause){
 const wchar_t* cargoName(society::Cargo cargo){
     return cargo==society::Cargo::Food?L"продовольствие":L"материалы";
 }
-void feedSeededCreatures(World& world){
+unsigned feedSeededCreatures(World& world){
     world.landFed=false;
-    if(!world.foodWeb || (!world.playerFounded && !world.lineage.fromCell))return;
     using evolution::Stage;
-    unsigned creatures=0;
-    if(world.lineage.fromCell){
-        for(const auto& branch:world.ecosystem.branches)
-            if(branch.stage==Stage::Creature)creatures+=branch.count;
-    }else if(world.lineage.stage==Stage::Creature)creatures=world.population.count;
-    if(!creatures)return;
+    const auto creatures=seededCreatures(world);
+    if(!creatures)return 0;
     const auto foraging=food::forage(world.foodWeb->plants,creatures);
     if(world.plantStocks)species_habitat::graze(*world.plantStocks,foraging.eaten);
     world.landFed=foraging.eaten!=0;
     if(world.landFed)publishEvent(world,L"Наземные существа съели корма: "+std::to_wstring(foraging.eaten)+L".");
-    if(!foraging.deaths)return;
+    if(!foraging.deaths)return foraging.eaten;
     if(world.lineage.fromCell){
         unsigned seen=0,assigned=0;
         for(auto& branch:world.ecosystem.branches){
@@ -77,6 +72,7 @@ void feedSeededCreatures(World& world){
     }
     world.population.count-=foraging.deaths;
     populationEvent(world,L"Наземные существа",0,foraging.deaths,L"голод");
+    return foraging.eaten;
 }
 void syncObservedFlora(uint32_t planet,const World& world){
     if(!world.plantStocks || !borrowedSurface || selected!=planet)return;
@@ -130,10 +126,10 @@ void advance(){
     for(auto& [key,world]:worldsByPlanetId){
         if(world.destroyed)continue;
         world.oceanEvent.clear();
+        food::Changes changes;
         if(world.foodWeb){
             auto& web=*world.foodWeb;
             const auto before=web;
-            food::Changes changes;
             if(world.wildlifeHabitat){
                 const float elapsed=world.wildlifeAdvanced-evolution::generationSeconds;
                 if(elapsed<0.f)advanceManagedWildlife(world,-elapsed);
@@ -160,10 +156,6 @@ void advance(){
                 }
                 web.plants=species_habitat::biomass(*world.plantStocks);
             }
-            world.foodReport=L"Съедено растений: "+std::to_wstring(changes.grazed)+L" · добыча: "+
-                std::to_wstring(changes.hunted)+L" · родилось: "+
-                std::to_wstring(changes.herbivoreBirths+changes.predatorBirths)+L" · погибло: "+
-                std::to_wstring(changes.herbivoreDeaths+changes.predatorDeaths+changes.hunted);
             if(!world.wildlifeHabitat){
                 if(!world.plantStocks)
                     populationEvent(world,L"Растения",changes.plantGrowth,changes.plantDeaths,L"условия ограничивают растительность");
@@ -187,7 +179,13 @@ void advance(){
         const auto previousPopulation=p.count;
         const auto previousStage=world.lineage.stage;
         const auto previousProgress=world.lineage.progress;
-        feedSeededCreatures(world);
+        changes.grazed+=feedSeededCreatures(world);
+        if(world.foodWeb){
+            world.foodReport=L"Съедено растений: "+std::to_wstring(changes.grazed)+L" · добыча: "+
+                std::to_wstring(changes.hunted)+L" · родилось: "+
+                std::to_wstring(changes.herbivoreBirths+changes.predatorBirths)+L" · погибло: "+
+                std::to_wstring(changes.herbivoreDeaths+changes.predatorDeaths+changes.hunted);
+        }
         syncObservedFlora(key,world);
         if(!previousPopulation)continue;
         const auto social=civicPopulation(world);
