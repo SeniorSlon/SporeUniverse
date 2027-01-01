@@ -17,7 +17,7 @@ bool galaxyRootsReady=false;
 uint32_t activeGalaxy=0;
 size_t universeSelection=0;
 std::optional<unsigned> pickedGalaxy,clickedGalaxy,pickedStar,clickedStar;
-galaxy_universe::Camera universeCamera{galaxy_stage::universeTravel},starCamera;
+galaxy_universe::Camera universeCamera{galaxy_stage::universeTravel};
 std::vector<galaxy_universe::Star> starChart;
 std::filesystem::path campaignFolder;
 bool universeOpen=false;

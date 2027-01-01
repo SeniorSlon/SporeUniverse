@@ -10,7 +10,7 @@ namespace galaxy_universe {
 namespace {
 struct StarVertex { float x,y,z,rhw; DWORD color; };
 struct SpriteVertex { float x,y,z,rhw; DWORD color; float u,v; };
-enum class Art { Arms, BlueStar, OrangeStar, Ring, Shine, Count, Selection };
+enum class Art { Arms, Ring, Shine, Count, Selection };
 std::array<Microsoft::WRL::ComPtr<IDirect3DTexture9>,size_t(Art::Count)> art;
 Microsoft::WRL::ComPtr<IDirect3DTexture9> selection;
 ULONGLONG selectionRetry=0;
@@ -39,7 +39,7 @@ void loadArt(IDirect3DDevice9* device){
         selectionRetry=GetTickCount64()+1000;
         loadSelection(device);
     }
-    constexpr uint32_t resources[]{0x3fa16323,0x7149d99e,0x494655ac,0x6d1dea80,0x86496d3f};
+    constexpr uint32_t resources[]{0x3fa16323,0x6d1dea80,0x86496d3f};
     static_assert(std::size(resources)==size_t(Art::Count));
     for(size_t i=0;i<art.size();++i)
         if(!art[i])art[i].Attach(loadGalaxyMapTexture(resources[i]));
@@ -75,10 +75,6 @@ void sprites(IDirect3DDevice9* device){
     device->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_ONE);
 }
 using Center=galaxy_stage::MapPoint;
-Center screen(const Camera& camera,float x,float y,float w,float h){
-    const auto point=camera.project(x,y);
-    return {w*.36f+point.x*h,h*.5f+point.y*h};
-}
 Center center(const Camera& camera,const Galaxy& galaxy,float w,float h){
     const auto& place=galaxy.place;
     const float factor=h*camera.zoom*galaxy_stage::galaxyParallax(place.depth);
@@ -91,7 +87,7 @@ float random(uint32_t& seed){
     seed=seed*1664525u+1013904223u;
     return float(seed>>8)/16777216.f;
 }
-void drawExpeditions(IDirect3DDevice9* device,const Camera& camera,const std::vector<Star>& stars,
+void drawExpeditions(IDirect3DDevice9* device,const std::vector<Star>& stars,
                      const std::vector<Expedition>& expeditions,float width,float height){
     if(expeditions.empty())return;
     device->SetTexture(0,nullptr);
@@ -106,8 +102,9 @@ void drawExpeditions(IDirect3DDevice9* device,const Camera& camera,const std::ve
            !(flight.progress>=0.f && flight.progress<=1.f))continue;
         const auto& origin=stars[flight.from];
         const auto& destination=stars[flight.to];
-        const auto start=screen(camera,origin.x,origin.y,width,height);
-        const auto end=screen(camera,destination.x,destination.y,width,height);
+        if(!origin.projected || !destination.projected)continue;
+        const auto start=origin.point;
+        const auto end=destination.point;
         const float dx=end.x-start.x,dy=end.y-start.y;
         const float distance=std::hypot(dx,dy);
         if(distance<1.f)continue;
@@ -140,9 +137,6 @@ void drawExpeditions(IDirect3DDevice9* device,const Camera& camera,const std::ve
 galaxy_stage::MapPoint project(const Camera& camera,const Galaxy& galaxy,float width,float height){
     return center(camera,galaxy,width,height);
 }
-galaxy_stage::MapPoint project(const Camera& camera,const Star& star,float width,float height){
-    return screen(camera,star.x,star.y,width,height);
-}
 std::optional<unsigned> pick(const Camera& camera,float x,float y,float width,float height,const std::vector<Galaxy>& galaxies){
     if(width<=0 || height<=0)return {};
     std::optional<unsigned> result;
@@ -156,17 +150,6 @@ std::optional<unsigned> pick(const Camera& camera,float x,float y,float width,fl
     }
     return result;
 }
-std::optional<unsigned> pickStar(const Camera& camera,float x,float y,float w,float h,const std::vector<Star>& stars,
-                                 float hitRadius){
-    float nearest=hitRadius*h/720.f;
-    std::optional<unsigned> result;
-    for(unsigned i=0;i<stars.size();++i){
-        const auto point=screen(camera,stars[i].x,stars[i].y,w,h);
-        const float distance=std::hypot(x-point.x,y-point.y);
-        if(distance<nearest){nearest=distance;result=i;}
-    }
-    return result;
-}
 static void drawMap(IDirect3DDevice9* device,const Camera& camera,const std::vector<Galaxy>& galaxies,
                     const std::vector<Star>& stars,unsigned selected,std::optional<Contact> contact,
                     const std::vector<Expedition>& expeditions,std::optional<unsigned> hovered){
@@ -176,13 +159,13 @@ static void drawMap(IDirect3DDevice9* device,const Camera& camera,const std::vec
     IDirect3DStateBlock9* state=nullptr;
     if(FAILED(device->CreateStateBlock(D3DSBT_ALL,&state)))return;
     loadArt(device);
-    device->Clear(0,nullptr,D3DCLEAR_TARGET,D3DCOLOR_XRGB(5,9,29),1.f,0);
+    if(!galaxies.empty())device->Clear(0,nullptr,D3DCLEAR_TARGET,D3DCOLOR_XRGB(5,9,29),1.f,0);
     const float scale=float(std::min(viewport.Width,viewport.Height));
     const float w=float(viewport.Width),h=float(viewport.Height);
     std::vector<StarVertex> dust;
     dust.reserve(700);
     uint32_t sky=0x4a13c25u;
-    for(int i=0;i<700;++i){
+    if(!galaxies.empty())for(int i=0;i<700;++i){
         const bool foreground=i%4==0;
         const auto color=DWORD(18+random(sky)*(foreground?102.f:58.f));
         const float motion=foreground?.43f:.13f;
@@ -245,59 +228,26 @@ static void drawMap(IDirect3DDevice9* device,const Camera& camera,const std::vec
     device->SetRenderState(D3DRS_POINTSIZE,pointSize);
     device->SetRenderState(D3DRS_POINTSIZE_MIN,pointSize);
     device->SetRenderState(D3DRS_POINTSIZE_MAX,pointSize);
-    device->DrawPrimitiveUP(D3DPT_POINTLIST,UINT(dust.size()),dust.data(),sizeof(StarVertex));
-    if(galaxies.empty()){
-        sprites(device);
-        const auto [x,y]=screen(camera,.12f,.03f,w,h);
-        sprite(device,Art::Arms,x,y,1.23f*scale*camera.zoom,.75f*scale*camera.zoom,0xb8bdc9ff);
-        device->SetTexture(0,nullptr);
-        device->SetFVF(D3DFVF_XYZRHW|D3DFVF_DIFFUSE);
-        device->SetTextureStageState(0,D3DTSS_COLOROP,D3DTOP_SELECTARG1);
-        device->SetTextureStageState(0,D3DTSS_COLORARG1,D3DTA_DIFFUSE);
-        device->SetTextureStageState(0,D3DTSS_ALPHAOP,D3DTOP_SELECTARG1);
-        device->SetTextureStageState(0,D3DTSS_ALPHAARG1,D3DTA_DIFFUSE);
-    }
+    if(!dust.empty())device->DrawPrimitiveUP(D3DPT_POINTLIST,UINT(dust.size()),dust.data(),sizeof(StarVertex));
+    // Spore supplies the galaxy, nebulae and stellar flares. Add a faint pinpoint only
+    // where a selectable distant system might have lost its native sprite.
     if(!stars.empty()){
-        std::vector<StarVertex> glow;
         std::vector<StarVertex> centers;
-        glow.reserve(stars.size()*36);
-        centers.reserve(stars.size());
-        for(unsigned i=0;i<stars.size();++i){
-            const auto& star=stars[i];
-            const auto [x,y]=screen(camera,star.x,star.y,w,h);
-            if(x<-20.f || x>w+20.f || y<-20.f || y>h+20.f)continue;
-            const float radius=scale*(i==selected?.024f:.010f);
-            const DWORD color=star.color&0xffffffu;
-            centers.push_back({x,y,0,1,color|0xff000000});
-            for(int j=0;j<12;++j){
-                const float a=float(j)*.5235988f,b=float(j+1)*.5235988f;
-                glow.insert(glow.end(),{{x,y,0,1,color|0xaf000000},
-                    {x+radius*std::cos(a),y+radius*std::sin(a),0,1,color},
-                    {x+radius*std::cos(b),y+radius*std::sin(b),0,1,color}});
-            }
+        for(const auto& star:stars){
+            if(star.depth>0.f)
+                centers.push_back({star.point.x,star.point.y,0,1,0x95cceaff});
         }
         device->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
         device->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD);
-        device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE,FALSE);
         device->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
         device->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_ONE);
-        if(!glow.empty())device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,UINT(glow.size()/3),glow.data(),sizeof(StarVertex));
-        device->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE);
         if(!centers.empty())device->DrawPrimitiveUP(D3DPT_POINTLIST,UINT(centers.size()),centers.data(),sizeof(StarVertex));
     }
     sprites(device);
     if(galaxies.empty()){
-        for(unsigned i=0;i<stars.size();++i){
-            const auto& star=stars[i];
-            const auto [px,py]=screen(camera,star.x,star.y,w,h);
-            if(px<-35.f || px>w+35.f || py<-35.f || py>h+35.f)continue;
-            const auto type=(star.color&255u)>((star.color>>16)&255u)?Art::BlueStar:Art::OrangeStar;
-            const float size=scale*(i==selected?.070f:.040f);
-            sprite(device,type,px,py,size,size,0xff000000|star.color);
-            if(i==selected){
-                sprite(device,Art::Shine,px,py,size*1.28f,size*1.28f,0xd9c6eaff);
-                sprite(device,Art::Ring,px,py,scale*.073f,scale*.073f,0xffffc34b);
-            }
+        if(selected<stars.size() && stars[selected].depth){
+            const auto [px,py]=stars[selected].point;
+            sprite(device,Art::Ring,px,py,scale*.073f,scale*.073f,0xffffc34b);
         }
     }else{
         for(unsigned i:drawn){
@@ -320,13 +270,15 @@ static void drawMap(IDirect3DDevice9* device,const Camera& camera,const std::vec
             sprite(device,Art::Ring,p.x,p.y,scale*.059f,scale*.059f,0xff59edff);
         };
         if(*hovered<galaxies.size())highlight(project(camera,galaxies[*hovered],w,h));
-        else if(galaxies.empty() && *hovered<stars.size())highlight(project(camera,stars[*hovered],w,h));
+        else if(galaxies.empty() && *hovered<stars.size())highlight(stars[*hovered].point);
     }
-    if(contact && contact->first<stars.size() && contact->second<stars.size()){
+    if(contact && galaxy_stage::selectedContact(selected,contact->first,contact->second) &&
+       contact->first<stars.size() && contact->second<stars.size() &&
+       stars[contact->first].projected && stars[contact->second].projected){
         const auto& a=stars[contact->first];
         const auto& b=stars[contact->second];
-        const auto first=screen(camera,a.x,a.y,w,h);
-        const auto last=screen(camera,b.x,b.y,w,h);
+        const auto first=a.point;
+        const auto last=b.point;
         const auto route=[&](float t){
             return Center{first.x+(last.x-first.x)*t,
                 first.y+(last.y-first.y)*t-std::sin(3.1415927f*t)*std::hypot(last.x-first.x,last.y-first.y)*.17f};
@@ -347,15 +299,15 @@ static void drawMap(IDirect3DDevice9* device,const Camera& camera,const std::vec
         }
         device->DrawPrimitiveUP(D3DPT_LINESTRIP,UINT(ribbon.size()-1),ribbon.data(),sizeof(StarVertex));
     }
-    drawExpeditions(device,camera,stars,expeditions,w,h);
+    drawExpeditions(device,stars,expeditions,w,h);
     state->Apply();state->Release();
 }
 void draw(IDirect3DDevice9* device,const Camera& camera,const std::vector<Galaxy>& galaxies,unsigned selected,std::optional<unsigned> hovered){
     drawMap(device,camera,galaxies,{},selected,{},{},hovered);
 }
-void drawStars(IDirect3DDevice9* device,const Camera& camera,const std::vector<Star>& stars,unsigned selected,
+void drawStars(IDirect3DDevice9* device,const std::vector<Star>& stars,unsigned selected,
                std::optional<Contact> contact,const std::vector<Expedition>& expeditions,std::optional<unsigned> hovered){
-    drawMap(device,camera,{},stars,selected,contact,expeditions,hovered);
+    drawMap(device,{},{},stars,selected,contact,expeditions,hovered);
 }
 void release(){art={};selection.Reset();selectionRetry=0;}
 }

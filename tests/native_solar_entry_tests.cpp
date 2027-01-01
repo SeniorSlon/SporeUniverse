@@ -146,6 +146,36 @@ static void testTransition(){
 
 static void testStageLayerRegistration(){
     using namespace stage_render;
+    static_assert(galaxy_stage::selectedContact(4,4,9));
+    static_assert(galaxy_stage::selectedContact(9,4,9));
+    static_assert(!galaxy_stage::selectedContact(1,4,9));
+    using galaxy_stage::preferChartStar;
+    static_assert(preferChartStar(false,false,81,12,81));
+    static_assert(!preferChartStar(false,false,81,12,std::nullopt));
+    static_assert(!preferChartStar(false,true,81,12,81));
+    static_assert(preferChartStar(true,false,81,12,12));
+    static_assert(chartGuide(true,false,false,false,false));
+    static_assert(chartGuide(false,false,true,false,false));
+    static_assert(chartGuide(false,false,false,false,true));
+    static_assert(!chartGuide(false,false,true,true,false)); // stellar glow
+    static_assert(!chartGuide(false,true,true,false,false)); // solid geometry
+    static_assert(!chartGuide(false,false,false,false,false));
+    // Resolve a crowded cell as the view changes, then check its contact and render passes.
+    const std::optional<uint32_t> home=81;
+    uint32_t visible=12;
+    if(preferChartStar(false,false,*home,visible,home))visible=*home;
+    assert(visible==81 && galaxy_stage::selectedContact(visible,12,81));
+    if(preferChartStar(true,false,42,visible,home))visible=42;
+    assert(!preferChartStar(false,true,12,visible,home));
+    assert(visible==42 && !galaxy_stage::selectedContact(visible,12,81));
+    assert(preferChartStar(false,false,12,visible,std::nullopt));
+    for(bool overlay:{false,true}){
+        assert(chartGuide(overlay,false,false,false,false)==overlay);
+        assert(chartGuide(false,false,overlay,false,false)==overlay);
+        assert(chartGuide(false,false,false,false,overlay)==overlay);
+        assert(!chartGuide(overlay,false,true,true,false));
+        assert(!chartGuide(overlay,true,true,false,false));
+    }
     struct FakeRenderer {
         int* layers[39]{};
         int rejectedSlot=noLayer;

@@ -481,6 +481,29 @@ class Run:
         self.stop()
         self.after_decline(home, before)
 
+    def verify_star_chart(self, home):
+        log = ATLAS / "galaxy-atlas.tsv"
+        wait("Universe ready", lambda: log.exists() and "atlas-universe-open" in log.read_text())
+        # StarG through BinaryMM. Exclude the core, black holes and disks even
+        # when Steve handed over the campaign in the core itself.
+        rows = self.stars("native-chart.tsv")
+        expected = {int(row.split()[0]) for row in rows if 4 <= int(row.split()[-1]) <= 12}
+        offset = len(log.read_text())
+        catalogue = ATLAS / "chart-ids.txt"
+        catalogue.unlink(missing_ok=True)
+        (ATLAS / "chart-test.flag").touch()
+        self.click(525, 640, atlas_hud=True)
+        wait("open galaxy", lambda: "atlas-galaxy-entered" in log.read_text()[offset:])
+        time.sleep(.8)
+        events = log.read_text()[offset:]
+        assert "atlas-chart-unavailable" not in events and "atlas-system-entered" not in events
+        assert self.state()[4:6] == ["1", home]
+        ids = list(map(int, catalogue.read_text().splitlines()))
+        assert len(ids) == len(expected) and set(ids) == expected, "Star chart does not match the slot"
+        self.canvas.image().save(self.output / "star-chart.png")
+        self.click(120, 650, atlas_hud=True)
+        wait("back to Universe", lambda: "atlas-universe-open" in log.read_text()[offset:])
+
     def after_decline(self, home, before):
         self.start()
         self.until("saved campaign and Staff of Life", lambda s: s[:2] == ["map", "1"] and s[5] == home and int(s[6]) > 0)
@@ -493,6 +516,7 @@ class Run:
         self.until("Universe stage", lambda s: s[4] == "1" and s[5] == home)
         checkpoint("core.accept")
         time.sleep(1)
+        self.verify_star_chart(home)
         self.click(1110, 38, atlas_hud=True)
         wait("atlas checkpoint", lambda: "atlas-manual-save" in (ATLAS / "galaxy-atlas.tsv").read_text())
         self.confirm_atlas_exit()

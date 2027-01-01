@@ -422,7 +422,7 @@ void refresh(SpaceContext context){
         if(const auto link=regionalContact(activeGalaxy))
             view.actionStatus=L"Обмен исследованиями · "+worldsByPlanetId.at(link->first).name+L" и "+worldsByPlanetId.at(link->second).name+L".";
     if(view.map && !universeOpen){
-        view.location=L"Звёзд на карте: "+std::to_wstring(nearbyStars.size());
+        view.location=L"Всего систем: "+std::to_wstring(nearbyStars.size());
         view.species=L"Колесо — масштаб";
     }
     if(!map && landable && world)view.milestone=planetGoal(*world);

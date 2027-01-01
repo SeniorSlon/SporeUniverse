@@ -15,6 +15,7 @@ HWND canvas=nullptr;bool keys[256]{},edges[256]{};
 bool stageActive=false,menuActive=false,menuPress=false,universePress=false,nativeHistoryPress=false;
 PointerInput input{};
 bool trackingLeave=false;
+bool middleOrbit=false;
 #ifdef SPORE_ENTRY_PROBE
 Position menuClick{};
 bool menuClickPending=false;
@@ -55,8 +56,14 @@ LRESULT CALLBACK events(HWND wnd,UINT msg,WPARAM key,LPARAM param,UINT_PTR,DWORD
  const bool move=msg==WM_MOUSEMOVE;
  const bool leftDown=msg==WM_LBUTTONDOWN || msg==WM_LBUTTONDBLCLK;
  const bool leftUp=msg==WM_LBUTTONUP;
- const bool rightDown=msg==WM_RBUTTONDOWN || msg==WM_RBUTTONDBLCLK;
- const bool rightUp=msg==WM_RBUTTONUP;
+ const bool rightDown=msg==WM_RBUTTONDOWN || msg==WM_RBUTTONDBLCLK ||
+    ((msg==WM_MBUTTONDOWN || msg==WM_MBUTTONDBLCLK) && native_galaxy::chartActive());
+ const bool middleUp=msg==WM_MBUTTONUP && middleOrbit;
+ if((msg==WM_MBUTTONDOWN || msg==WM_MBUTTONDBLCLK) && rightDown)middleOrbit=true;
+ if(middleUp || msg==WM_CAPTURECHANGED || msg==WM_KILLFOCUS || msg==WM_CANCELMODE)middleOrbit=false;
+ // A two-button drag ends only when the last participating button is released.
+ if((msg==WM_RBUTTONUP && middleOrbit) || (middleUp && (key&MK_RBUTTON)))return 0;
+ const bool rightUp=msg==WM_RBUTTONUP || middleUp;
  if(move || leftDown || leftUp || msg==WM_MOUSEWHEEL || msg==WM_KEYDOWN)
     native_galaxy::restoreFloraBuildInput();
  if(leftUp && nativeHistoryPress){
@@ -77,6 +84,7 @@ LRESULT CALLBACK events(HWND wnd,UINT msg,WPARAM key,LPARAM param,UINT_PTR,DWORD
         menuClickPending=true;
     }
 #endif
+    if(move && universePress)native_galaxy::dragChart(input.position.x,input.position.y,input.clientWidth,input.clientHeight);
     if(stageActive && input.dragging && (move || rightUp)){
         input.deltaX+=input.position.x-previous.x;
         input.deltaY+=input.position.y-previous.y;

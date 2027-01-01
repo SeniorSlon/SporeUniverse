@@ -24,6 +24,95 @@ void restoreLandingSpecies(){
     }
     landingSpecies.reset();
 }
+StarView starView;
+static constexpr uint32_t chartCamera=id("Galaxy Star Observer");
+static std::optional<uint32_t> previousChartCamera;
+class ChartObserver final:public galaxy_camera::NativeCamera {
+public:
+    bool OnAttach(App::ICameraManager*) override{return true;}
+    bool OnDeattach() override{return true;}
+    void Update(int,App::cViewer* viewer) override{
+        if(!viewer)return;
+        const auto& v=starView;
+        const Math::Vector3 axis{std::cos(v.yaw)*std::cos(v.pitch),
+            std::sin(v.yaw)*std::cos(v.pitch),std::sin(v.pitch)};
+        const auto eye=v.focus+axis*v.distance;
+        viewer->SetCameraTransform(Transform().SetOffset(eye)
+            .SetRotation(Math::Matrix3::LookAt(eye,v.focus,{0,0,1})));
+    }
+};
+static bool startStarView(){
+    auto* manager=GameModeManager.GetCameraManager();
+    if(!manager){trace("atlas-chart-no-camera-manager");return false;}
+    const auto current=manager->GetActiveCameraID();
+    if(current!=chartCamera){
+        if(!spore_sdk::activateObserver<ChartObserver>(manager,chartCamera,u"Galaxy Star Observer")){
+            trace("atlas-chart-activation-failed");
+            return false;
+        }
+        previousChartCamera=current;
+    }
+    // Recheck the marker even after a rejected camera restore.
+    if(!galaxies.empty() && activeGalaxy!=galaxies.front().root)return hideChartGuides();
+    restoreChartGuides();
+    return true;
+}
+// A draw can follow navigation before the next update (including rejected entry).
+bool ensureStarView(){
+    if(startStarView())return true;
+    stopStarView();
+    notice=L"Не удалось открыть карту. Выберите галактику ещё раз.";
+    trace("atlas-chart-unavailable");
+    universeOpen=true;
+    return false;
+}
+bool stopStarView(){
+    restoreChartGuides();
+    if(!previousChartCamera)return true;
+    if(spore_sdk::restoreObserver(GameModeManager.GetCameraManager(),chartCamera,previousChartCamera))return true;
+    trace("atlas-chart-restore-unavailable-retry-on-exit");
+    return false;
+}
+// Project against the actual Spore frustum, including the current viewport aspect ratio.
+void projectStars(App::cViewer* viewer,float w,float h,std::optional<uint32_t> home){
+    const auto hide=[](){for(auto& star:starChart)star.resetProjection();};
+    Math::Vector3 eye,forward,right,down,origin;
+    if(!viewer || w<=2 || h<=2 || !viewer->GetCameraToPoint(w*.5f,h*.5f,eye,forward) ||
+       !viewer->GetCameraToPoint(w-1,h*.5f,origin,right) ||
+       !viewer->GetCameraToPoint(w*.5f,h-1,origin,down) ||
+       right.Dot(forward)<=0.f || down.Dot(forward)<=0.f){hide();return;}
+    right=right/right.Dot(forward)-forward;
+    down=down/down.Dot(forward)-forward;
+    if(!(right.Dot(right)>0.f && down.Dot(down)>0.f)){hide();return;}
+    right=right*((w*.5f-1.f)/right.Dot(right));
+    down=down*((h*.5f-1.f)/down.Dot(down));
+    // At galaxy scale keep one representative per small screen cell. Never
+    // let a culled star intercept a click or displace the current selection.
+    const float tile=starView.distance>120.f?std::max(5.f,h/90.f):0.f;
+    const size_t columns=tile?size_t(w/tile)+1:0;
+    std::vector<size_t> cells(tile?columns*(size_t(h/tile)+1):0,starChart.size());
+    for(size_t i=0;i<starChart.size();++i){
+        auto& point=starChart[i];
+        const auto delta=nearbyStars[i]->mPosition-eye;
+        const float depth=delta.Dot(forward);
+        point.resetProjection();
+        if(!(depth>.01f && depth<starView.distance*2.f+2.f))continue;
+        const float x=w*.5f+delta.Dot(right)/depth,y=h*.5f+delta.Dot(down)/depth;
+        // D3D clips routes at the viewport edge. Only on-screen stars can be picked.
+        if(point.project({x,y},w,h)){
+            if(tile){
+                auto& index=cells[size_t(y/tile)*columns+size_t(x/tile)];
+                if(index<starChart.size()){
+                    auto& other=starChart[index];
+                    if(!galaxy_stage::preferChartStar(i==starIndex,index==starIndex,point.id,other.id,home))continue;
+                    other.depth=0.f;
+                }
+                index=i;
+            }
+            point.depth=depth;
+        }
+    }
+}
 class OrbitObserver final:public galaxy_camera::NativeCamera {
 public:
     bool OnAttach(App::ICameraManager*) override{return true;}

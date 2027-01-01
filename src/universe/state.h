@@ -74,7 +74,7 @@ extern bool galaxyRootsReady;
 extern uint32_t activeGalaxy;
 extern size_t universeSelection;
 extern std::optional<unsigned> pickedGalaxy,clickedGalaxy,pickedStar,clickedStar;
-extern galaxy_universe::Camera universeCamera,starCamera;
+extern galaxy_universe::Camera universeCamera;
 extern std::vector<galaxy_universe::Star> starChart;
 extern std::filesystem::path campaignFolder;
 extern bool universeOpen;

@@ -134,6 +134,16 @@ int main(){
     camera.switched=true;
     assert(spore_sdk::activateCamera(camera,0) && camera.active==0);
 
+    std::optional<uint32_t> previous=0;
+    camera.active=orbit;
+    camera.accepted=false;
+    assert(!spore_sdk::restoreObserver<CameraManager>(nullptr,orbit,previous) && previous);
+    assert(!spore_sdk::restoreObserver(&camera,orbit,previous) && previous);
+    camera.accepted=true;
+    assert(spore_sdk::restoreObserver(&camera,orbit,previous) && !previous && !camera.active);
+    previous=orbit;
+    assert(spore_sdk::restoreObserver(&camera,orbit,previous) && !previous && !camera.active);
+
     using spore_sdk::campaignStar;
     using Sector=std::vector<std::unique_ptr<Record>>;
     std::vector<Sector> grid(2);
