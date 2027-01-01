@@ -104,6 +104,9 @@ struct UniverseView {
     int staffProgress=0;
     UniverseOverlay overlay=UniverseOverlay::None;
 
+    bool hasSeparateDeathReport()const{
+        return !deathReport.empty() && deathReport!=sceneEvent;
+    }
     UniverseAction resolve(UniverseAction action,PointerQuery query)const{
         return query==PointerQuery::Hover || enabled[size_t(action)]?action:UniverseAction::Panel;
     }

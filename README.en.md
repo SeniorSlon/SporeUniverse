@@ -57,6 +57,10 @@ If you introduce a land species to an empty planet and then seed its ocean, the 
 
 The game displays up to 12 cells in the ocean. In a narrow window, some may be outside the visible area. The counter shows the full population.
 
+When a new event appears, the last cause of death on this planet stays on the second line. In the ocean, the top line describes the lineage you are watching. Identical messages appear only once.
+
+![Ducky gained 11 cells. The second line explains why four Pinky cells died](assets/design/events/ocean-after-1280.png)
+
 When descendants of the built-in cells first reach land, the editor opens. Change their colours and click the green check mark, or cancel to keep their original look.
 
 If you're back in orbit, click **К поверхности** (Go to surface). Once you land, click **К существам** (View creatures) to see the herd. If any cells remain in the ocean, you can revisit them from orbit with **В океан** (Enter ocean).

@@ -50,6 +50,10 @@ inline std::wstring emergenceGoal(const World& world,unsigned leading,float suit
         return L"Для выхода на сушу нужно "+std::to_wstring(evolution::emergencePopulation)+L" особей в ведущей линии.";
     return L"Выход на сушу · "+std::to_wstring(evolution::progressPercent(Stage::Cell,world.lineage.progress))+L"%";
 }
+inline void sceneEvents(season_view::UniverseView& panel,const World& world){
+    panel.sceneEvent=panel.microscope?world.oceanEvent:world.sceneEvent;
+    panel.deathReport=world.deathReport;
+}
 void refresh(SpaceContext context);
 Orbit layout(float width,float height);
 }

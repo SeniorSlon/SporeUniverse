@@ -68,9 +68,54 @@ bool checkCellStatus(){
     return status()==L"Среда губительна";
 }
 
+bool checkSceneEvents(){
+    season_view::UniverseView panel;
+    World first,second;
+    first.sceneEvent=first.deathReport=L"Клетки · погибло 2 · нехватка воды.";
+    sceneEvents(panel,first);
+    if(panel.sceneEvent!=first.deathReport || panel.deathReport!=first.deathReport || panel.hasSeparateDeathReport())return false;
+
+    first.sceneEvent=L"Растения · прирост +4.";
+    sceneEvents(panel,first);
+    if(panel.sceneEvent!=first.sceneEvent || panel.deathReport!=first.deathReport || !panel.hasSeparateDeathReport())return false;
+
+    second.sceneEvent=L"Экспедиция прибыла.";
+    sceneEvents(panel,second);
+    if(panel.sceneEvent!=second.sceneEvent || !panel.deathReport.empty() || panel.hasSeparateDeathReport())return false;
+    second.deathReport=L"На суше погибло животное.";
+    sceneEvents(panel,second);
+    if(panel.deathReport!=second.deathReport)return false;
+
+    panel.microscope=true;
+    first.oceanEvent=first.deathReport;
+    sceneEvents(panel,first);
+    if(panel.sceneEvent!=first.oceanEvent || panel.deathReport!=first.deathReport || panel.hasSeparateDeathReport())return false;
+    first.oceanEvent=L"Клетки · прирост +3.";
+    sceneEvents(panel,first);
+    if(panel.sceneEvent!=first.oceanEvent || panel.deathReport!=first.deathReport || !panel.hasSeparateDeathReport())return false;
+    panel.microscope=false;
+    sceneEvents(panel,first);
+    if(panel.sceneEvent!=first.sceneEvent || panel.deathReport!=first.deathReport || !panel.hasSeparateDeathReport())return false;
+
+    panel.microscope=true;
+    first.oceanEvent=L"Другая линия · погибло 3 · нехватка воды.";
+    sceneEvents(panel,first);
+    if(panel.sceneEvent!=first.oceanEvent || panel.deathReport!=first.deathReport || !panel.hasSeparateDeathReport())return false;
+    // The watched cell event is transient, the last loss survives a reload.
+    first.oceanEvent.clear();
+    sceneEvents(panel,first);
+    if(!panel.sceneEvent.empty() || panel.deathReport!=first.deathReport || !panel.hasSeparateDeathReport())return false;
+    sceneEvents(panel,World{});
+    return panel.sceneEvent.empty() && panel.deathReport.empty() && !panel.hasSeparateDeathReport();
+}
+
 int main(){
     if(!checkCellStatus()){
         std::cerr<<"Orbit must separate ocean survival from the requirements for reaching land\n";
+        return 1;
+    }
+    if(!checkSceneEvents()){
+        std::cerr<<"The second event must show only the selected world's last distinct loss\n";
         return 1;
     }
     using A=season_view::UniverseAction;
