@@ -5,7 +5,7 @@ namespace native_galaxy::detail {
 void addJournal(World& world,std::wstring entry);
 void publishEvent(World& world,std::wstring entry);
 void publishDeath(World& world,std::wstring entry);
-food::Conditions foodConditions(const World& world);
+inline food::Conditions foodConditions(const World& world){return {world.climate,world.water};}
 unsigned availableFlora(const World& world);
 std::vector<ResourceKey> livingFlora(const World& world);
 std::vector<ResourceKey> planetFlora(const cPlanetRecord& record,const World* world);

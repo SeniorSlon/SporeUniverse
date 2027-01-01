@@ -108,6 +108,8 @@ When you revisit a system, the planets you created stay in their original orbits
 
 If the T-score is unavailable, check that your version of Spore is compatible with the mod. Climate changes that require this calculation are cancelled.
 
+Open **Экосистема** (Ecosystem) in Planet inventory. The forage row shows the current stock and the amount left after herbivores and land creatures eat. Selecting an action compares the end of the generation with and without that action, with the unchanged forecast first.
+
 If the ocean camera is unavailable, try entering again from orbit. If the Staff of Life cannot find enough plants or animals, check **Состав планеты** (Planet inventory). Landing stops and the previous climate and species remain intact. If the restored inventory cannot be saved, the changes are rolled back. Check write access to your saves and reopen Planet inventory.
 
 **To make a backup**, close the game and copy the `%APPDATA%\Spore\Games` folder together with `%LOCALAPPDATA%\SporeLivingPlanet\galaxy-stage-<ID>.sav`. The number identifies the campaign's home planet.

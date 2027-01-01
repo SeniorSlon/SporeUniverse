@@ -133,25 +133,6 @@ void advanceManagedWildlife(World& world,float dt){
     if(before.predators && !after.predators)addJournal(world,L"Хищники исчезли из пищевой сети.");
     if(before.plants && !after.plants)addJournal(world,L"Запас растительности исчерпан.");
 }
-food::Changes forecastWildlife(const World& world,food::State& forecast,const wildlife::State* planned,
-                               const wildlife::HabitatProfiles* profiles,const species_habitat::PlantStocks* plants){
-    food::Changes changes;
-    if(world.wildlifeHabitat || planned){
-        auto model=planned?*planned:world.wildlifeHabitat->population;
-        wildlife::reconcile(model,forecast);
-        changes=wildlife::advance(model,forecast,foodConditions(world),evolution::generationSeconds,
-            profiles?*profiles:world.faunaProfiles,!world.plantStocks).changes;
-    }else changes=food::advance(forecast,foodConditions(world),!world.plantStocks);
-    if(world.plantStocks){
-        auto stocks=plants?*plants:*world.plantStocks;
-        species_habitat::graze(stocks,changes.grazed);
-        const auto growth=species_habitat::advance(stocks,foodConditions(world));
-        forecast.plants=species_habitat::biomass(stocks);
-        changes.plantGrowth=growth.growth;
-        changes.plantDeaths=growth.deaths;
-    }
-    return changes;
-}
 void prepareNativeHerds(const cPlanetRecord& record,const World* world,const Terrain::cTerrainMapSet& map){
     if(world && world->playerHerd && !galaxy_surface::climateAppliedTo(map))return;
     auto fauna=planetFauna(record,world);
