@@ -1,6 +1,14 @@
 #include "inventory.h"
 
 namespace native_galaxy::detail {
+const wchar_t* emptyPlantHint(SpaceContext context,bool blocked,bool rockyPlanet){
+    if(blocked)return L"Запись отключена. Проверь сохранение.";
+    if(!rockyPlanet)return L"Выбери каменистую планету.";
+    if(context==SpaceContext::Planet)return L"Поднимись на орбиту. «Добавить» → «Добавить растение».";
+    if(context==SpaceContext::SolarSystem)return L"«Добавить» → «Добавить растение».";
+    return L"Открой состав планеты на орбите.";
+}
+
 InventoryActions inventoryActions(const InventoryEntry& entry,InventoryTab tab,
                                   std::optional<InventoryTask> preview,bool blocked){
     InventoryActions actions;

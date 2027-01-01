@@ -177,6 +177,18 @@ int main(){
         std::cerr<<"Food forecast disagrees with generation order or changed the planet\n";
         return 1;
     }
+    const auto plantHint=[](SpaceContext context,bool blocked=false,bool rockyPlanet=true){
+        return std::wstring_view(emptyPlantHint(context,blocked,rockyPlanet));
+    };
+    if(plantHint(SpaceContext::SolarSystem)!=L"«Добавить» → «Добавить растение»." ||
+       plantHint(SpaceContext::Planet)!=L"Поднимись на орбиту. «Добавить» → «Добавить растение»." ||
+       plantHint(SpaceContext::SolarSystem,true)!=L"Запись отключена. Проверь сохранение." ||
+       plantHint(SpaceContext::SolarSystem,false,false)!=L"Выбери каменистую планету." ||
+       plantHint(SpaceContext::Galaxy)!=L"Открой состав планеты на орбите." ||
+       plantHint(SpaceContext::None)!=plantHint(SpaceContext::Galaxy)){
+        std::cerr<<"Empty plant hint does not follow the available inventory route\n";
+        return 1;
+    }
     using A=season_view::UniverseAction;
     using Query=season_view::PointerQuery;
     season_view::UniverseView hud{};

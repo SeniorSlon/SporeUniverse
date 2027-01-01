@@ -106,10 +106,14 @@ void fillFoodInventory(cPlanetRecord& record,const World* world){
         return inventoryPreview?L"Прогноз с действием · "+foodOutcome(next,proposed):
             L"За поколение · "+foodOutcome(current,next)+L" · "+reason;
     };
+    const auto context=Simulator::GetCurrentContext();
     const auto restore=planInventoryTask(record,*world,InventoryTask::RestorePlants);
     auto plants=text(state.plants,forecast.plants,previewForecast.plants,L"съедят "+std::to_wstring(changes.grazed)+L" ед.");
     if(restore)plants+=L" · "+std::to_wstring(food::cost(food::Intervention::RestorePlants))+L" запаса";
-    else if(world->plantStocks && !state.plants)plants+=L" · добавь растение во вкладке «Виды»";
+    else if(world->plantStocks && !state.plants){
+        plants+=L" · ";
+        plants+=emptyPlantHint(context,saveBlocked,rocky(record));
+    }
     else if(state.plants==food::maximumPlants)plants+=L" · запас корма полон";
     else if(state.supplies<food::cost(food::Intervention::RestorePlants))plants+=L" · мало запасов";
     planetInventory.push_back({L"Кормовые растения · "+std::to_wstring(state.plants)+L" ед.",std::move(plants),{},{},
@@ -152,7 +156,7 @@ void fillFoodInventory(cPlanetRecord& record,const World* world){
             transferText=transfer->second.name+L" · в следующем поколении "+foodOutcome(before.herbivores,after.herbivores)+L" травоядных";
         }
     }else if(state.supplies<food::relocationCost)transferText=L"Нужно "+std::to_wstring(food::relocationCost)+L" запаса.";
-    if(Simulator::GetCurrentContext()!=SpaceContext::SolarSystem)transferText=L"Переселение доступно с орбиты.";
+    if(context!=SpaceContext::SolarSystem)transferText=L"Переселение доступно с орбиты.";
     planetInventory.push_back({L"Переселение травоядных",std::move(transferText),{},{},
         relocation?std::optional{InventoryTask::Relocate}:std::nullopt});
     planetInventory.push_back({L"Последнее поколение",
