@@ -8,6 +8,7 @@
 #include <limits>
 #include <optional>
 #include <tuple>
+#include <vector>
 #include <string>
 #include <string_view>
 #include "galaxy_evolution.h"
@@ -79,6 +80,52 @@ inline GalaxyPlace galaxyPlace(uint32_t seed,Sector sector,unsigned index){
         depth,radius,angle,flatten,tints[variation%6]};
 }
 struct MapPoint { float x,y; };
+// The same screen sample drives drawing, hover, wheel and click. Zero depth means hidden.
+struct ProjectedStar {
+    uint32_t id;
+    MapPoint point{};
+    float depth=0.f;
+    // Routes still reach a projected star hidden behind a cell representative.
+    bool projected=false;
+    void resetProjection(){depth=0.f;projected=false;}
+    bool project(MapPoint pos,float width,float height){
+        if(!std::isfinite(pos.x) || !std::isfinite(pos.y))return false;
+        point=pos;
+        projected=true;
+        return pos.x>=0 && pos.x<width && pos.y>=0 && pos.y<height;
+    }
+};
+inline size_t chartIndex(const std::vector<ProjectedStar>& stars,uint32_t chosen){
+    for(size_t i=0;i<stars.size();++i)if(stars[i].id==chosen)return i;
+    return 0; // default to the anchor when the old system no longer exists
+}
+constexpr bool selectedContact(unsigned selected,unsigned from,unsigned to){
+    return selected==from || selected==to;
+}
+// Keep the selected star first, then the captain's origin, then a stable ID.
+constexpr bool preferChartStar(bool selected,bool previousSelected,uint32_t id,uint32_t previous,
+                               std::optional<uint32_t> home){
+    if(previousSelected)return false;
+    if(selected)return true;
+    if(home && (*home==id || *home==previous))return *home==id;
+    return id<previous;
+}
+inline std::optional<unsigned> pickStar(float x,float y,float width,float height,const std::vector<ProjectedStar>& stars){
+    if(!(x>=0 && y>=0 && x<width && y<height))return {};
+    const float radius=14.f*height/720.f;
+    float best=radius*radius;
+    std::optional<unsigned> result;
+    for(unsigned i=0;i<stars.size();++i){
+        const auto& star=stars[i];
+        if(!(star.depth>0))continue;
+        const float dx=star.point.x-x,dy=star.point.y-y;
+        const float d=dx*dx+dy*dy;
+        if(d<best || (result && d==best && std::tie(star.depth,star.id)<std::tie(stars[*result].depth,stars[*result].id))){
+            best=d;result=i;
+        }
+    }
+    return result;
+}
 struct MapCamera {
     static constexpr float minimumZoom=.65f,maximumZoom=6.f;
     float x=0.f,y=0.f,zoom=1.f;

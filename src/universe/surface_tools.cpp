@@ -383,12 +383,26 @@ void navigate(bool approach,bool toolsLanding){
         return;
     }
     if(universeOpen){
-        if(approach){universeOpen=false;notice.clear();return;}
+        if(approach){
+            if(nearbyStars.empty() && !collectStars()){
+                notice=L"Список звёзд недоступен. Выберите галактику ещё раз.";
+                return;
+            }
+            if(ensureStarView()){universeOpen=false;notice.clear();}
+            return;
+        }
         if(universeSelection<galaxies.size()){
             const auto root=galaxies[universeSelection].root;
             if(auto* star=starById(root)){
-                collectStars(star);
+                const auto previousGalaxy=activeGalaxy;
                 activeGalaxy=root;
+                if(!ensureStarView()){activeGalaxy=previousGalaxy;return;}
+                if(!collectStars(star)){
+                    stopStarView();
+                    activeGalaxy=previousGalaxy;
+                    notice=L"Нет доступных звёзд. Выберите другую галактику.";
+                    return;
+                }
                 regionalNotice.clear();
                 queueRegionalSurvey();
                 selected.reset();
@@ -489,19 +503,27 @@ void navigate(bool approach,bool toolsLanding){
             }
         }
     }else if(destination==Destination::Galaxy){
-        collectStars();
+        if(!collectStars()){
+            notice=L"Список звёзд недоступен. Попробуйте вернуться к звёздам ещё раз.";
+            return;
+        }
         queueRegionalSurvey();
         restoreOrbitCamera();
         if(native_solar::universeMap()){
-            trace("atlas-map-entered");
+            if(ensureStarView())trace("atlas-map-entered");
         }
         else notice=L"Не удалось открыть обзор звёзд.";
     }else if(destination==Destination::System && from==View::Surface){
         galaxy_surface::exit();
         viewingColony=false;
         trace("atlas-orbit-restored");
-    }else if(destination==Destination::System && starIndex<nearbyStars.size()){
-        if(native_solar::universeSystem(nearbyStars[starIndex].get())){
+    }else if(destination==Destination::System && starIndex<nearbyStars.size() && starIndex<starChart.size()){
+        if(!stopStarView()){
+            if(ensureStarView())notice=L"Не удалось переключить камеру. Попробуйте открыть систему ещё раз.";
+            return;
+        }
+        auto* target=starById(starChart[starIndex].id);
+        if(target && target==nearbyStars[starIndex].get() && native_solar::universeSystem(target)){
             selected.reset();
             orbitYaw=.85f;
             orbitPitch=.39f;
@@ -511,7 +533,12 @@ void navigate(bool approach,bool toolsLanding){
                 trace("atlas-orbit-camera-unavailable");
             }
             trace("atlas-system-entered");
-        }else notice=L"Не удалось открыть систему.";
+        }else{
+            notice=target?L"Не удалось открыть систему. Выберите другую звезду.":
+                L"Звезда недоступна. Выберите другую систему.";
+            trace("atlas-system-rejected");
+            ensureStarView();
+        }
     }
 }
 bool focusSurfaceSpecies(const ResourceKey& key){

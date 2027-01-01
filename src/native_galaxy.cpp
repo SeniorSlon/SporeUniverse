@@ -51,8 +51,7 @@ void observeLineage(const std::filesystem::path& directory){
         uint32_t target=0;
         if(std::ifstream(destination)>>target){
             if(auto* star=starById(systemID(target));star && worldsByPlanetId.count(target)){
-                collectStars(star);
-                std::filesystem::remove(destination);
+                if(collectStars(star))std::filesystem::remove(destination);
             }
         }
     }
@@ -179,6 +178,7 @@ void exit(){
     stopWildlife();
     stopPopulationView();
     restoreOrbitCamera();
+    stopStarView();
     releasePresentation();
     galaxy_universe::release();
     mapViewport={};
@@ -221,7 +221,7 @@ void exit(){
     worldsByPlanetId.clear();diplomacyCursor.reset();surveyedSystems.clear();contacts.clear();worlds.clear();view={};
     surveys.clear();queuedSystems.clear();systemPositions.clear();
     galaxies.clear();activeGalaxy=0;universeOpen=terraforming=false;universeSelection=0;
-    universeCamera=galaxy_universe::Camera{galaxy_stage::universeTravel};starCamera={};starChart.clear();
+    universeCamera=galaxy_universe::Camera{galaxy_stage::universeTravel};starChart.clear();
     sectorCounts.clear();galaxyRoots.clear();galaxyRootsReady=false;
     previousContext=SpaceContext::None;
     cancelPointer();
@@ -442,8 +442,7 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
             surfaceReadySince=GetTickCount64();
             navigate(false);
         }else if(context==SpaceContext::Galaxy || (context==SpaceContext::SolarSystem && native_solar::universeMap())){
-            collectStars();
-            queueRegionalSurvey();
+            if(collectStars())queueRegionalSurvey();
             universeOpen=true;
             openingUniverse=false;
             universeSelection=0;
@@ -467,20 +466,32 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         }
     }
     bool zoomNavigation=false,zoomOutToUniverse=false;
+    if(context!=SpaceContext::Galaxy || universeOpen)stopStarView();
     if(context==SpaceContext::Galaxy && !viewingColony){
-        auto& camera=universeOpen?universeCamera:starCamera;
+        auto& camera=universeCamera;
         const float clientW=float(input.clientWidth),clientH=float(input.clientHeight);
         const auto frame=view.map?mapViewport:season_view::MapViewport{};
         const auto dimensions=frame.fromClient({clientW,clientH},clientW,clientH);
         const float height=std::max(1.f,dimensions.y),width=dimensions.x;
         const auto delta=frame.fromClient({input.deltaX,input.deltaY},clientW,clientH);
-        camera.move(delta.x/height+.52f*dt*(int(down['A'])-int(down['D'])),
-            delta.y/height+.52f*dt*(int(down['W'])-int(down['S'])));
+        if(universeOpen){
+            camera.move(delta.x/height+.52f*dt*(int(down['A'])-int(down['D'])),
+                delta.y/height+.52f*dt*(int(down['W'])-int(down['S'])));
+        }else if(!ensureStarView()){
+            cancelPointer();
+            refresh(context);
+            return;
+        }else if(overlay==season_view::UniverseOverlay::None){
+            starView.yaw+=delta.x*3.f/height+dt*(int(down['D'])-int(down['A']));
+            starView.pitch=std::clamp(starView.pitch+delta.y*3.f/height+
+                dt*(int(down['W'])-int(down['S'])),-1.52f,1.52f);
+        }
         if(universeOpen && clickedGalaxy && *clickedGalaxy<galaxies.size()){
             universeSelection=*clickedGalaxy;
             notice.clear();
             trace("atlas-galaxy-selected");
         }else if(!universeOpen && clickedStar && *clickedStar<nearbyStars.size()){
+            starView.zoomUntil=0;
             starIndex=*clickedStar;
             notice.clear();
             trace("atlas-star-selected");
@@ -488,17 +499,32 @@ void update(const bool* down,const bool* pressed,float dt,uint32_t mode,bool oth
         const auto point=frame.fromClient({input.wheelPosition.x,input.wheelPosition.y},clientW,clientH);
         if(input.wheel!=0.f && frame.ready(clientW,clientH) &&
            season_view::universeHit(layout(width,height),point,view)==UniverseAction::None){
-            const auto hit=universeOpen?galaxy_universe::pick(camera,point.x,point.y,width,height,galaxies):
-                galaxy_universe::pickStar(camera,point.x,point.y,width,height,starChart,28.f);
-            galaxy_stage::MapPoint anchor{(point.x-width*.36f)/height,(point.y-height*.5f)/height};
-            if(!universeOpen && hit && input.wheel>0.f)
-                anchor=camera.project(starChart[*hit].x,starChart[*hit].y);
-            camera.zoomAt(anchor.x,anchor.y,std::pow(1.26f,input.wheel));
-            if(hit && input.wheel>0.f){
-                if(universeOpen)universeSelection=*hit;else starIndex=*hit;
-                zoomNavigation=camera.zoom>=(universeOpen?2.35f:2.6f);
-            }else if(!universeOpen && input.wheel<0.f && camera.zoom==galaxy_stage::MapCamera::minimumZoom)
-                zoomOutToUniverse=true;
+            if(universeOpen){
+                const auto hit=galaxy_universe::pick(camera,point.x,point.y,width,height,galaxies);
+                camera.zoomAt((point.x-width*.36f)/height,(point.y-height*.5f)/height,std::pow(1.26f,input.wheel));
+                if(hit && input.wheel>0.f){
+                    universeSelection=*hit;
+                    zoomNavigation=camera.zoom>=2.35f;
+                }
+            }else if(overlay==season_view::UniverseOverlay::None){
+                const auto hit=galaxy_stage::pickStar(point.x,point.y,width,height,starChart);
+                // Keep one target throughout a wheel gesture, even as stars move under the pointer.
+                const auto now=GetTickCount64();
+                const bool continuing=now<starView.zoomUntil &&
+                    std::hypot(point.x-starView.zoomPoint.x,point.y-starView.zoomPoint.y)<8.f;
+                if(input.wheel>0.f && (continuing || hit)){
+                    if(!continuing && hit){
+                        starIndex=*hit;
+                        starView.focus=nearbyStars[starIndex]->mPosition;
+                        starView.zoomPoint={point.x,point.y};
+                    }
+                    starView.zoomUntil=now+300;
+                    zoomNavigation=starView.distance<=.32f;
+                }else starView.zoomUntil=0;
+                constexpr float farLimit=2200.f;
+                zoomOutToUniverse=input.wheel<0.f && starView.distance>=farLimit;
+                starView.distance=std::clamp(starView.distance*std::pow(.75f,input.wheel),.3f,farLimit);
+            }
         }
         if(universeOpen && overlay==season_view::UniverseOverlay::None)streamGalaxies();
     }
@@ -656,6 +682,21 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
     view.hovered=season_view::universeHit(layout(size.x,size.y),{cursor.x,cursor.y},view,season_view::PointerQuery::Hover);
     view.pressed=pointerHeld;
     std::optional<unsigned> hoveredObject;
+    const auto origin=campaign && !galaxies.empty() && activeGalaxy==galaxies.front().root
+        ?std::optional<uint32_t>(systemID(*campaign)):std::nullopt;
+    if(!universeOpen && previousContext==SpaceContext::Galaxy){
+        projectStars(viewer,size.x,size.y,origin);
+#ifdef SPORE_CORE_PLAYTEST
+        static const bool record=std::filesystem::exists(folder/"chart-test.flag");
+        if(record && starIndex<starChart.size()){
+            std::ofstream log(folder/"chart-test.tsv",std::ios::app);
+            const auto& target=starChart[starIndex];
+            log<<GetTickCount64()<<'\t'<<target.id<<'\t'<<starIndex<<'\t'<<starView.focus.x<<'\t'<<starView.focus.y
+               <<'\t'<<starView.focus.z<<'\t'<<starView.yaw<<'\t'<<starView.pitch<<'\t'<<starView.distance
+               <<'\t'<<target.point.x<<'\t'<<target.point.y<<'\t'<<starChart.size()<<'\n';
+        }
+#endif
+    }
     view.chosen={};
     view.preview={};
     if(view.map && view.open && view.overlay==season_view::UniverseOverlay::None){
@@ -674,11 +715,13 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
             }
         }else{
             const auto at=[&](size_t i){
-                return marker(galaxy_universe::project(starCamera,starChart[i],size.x,size.y),wide(nearbyStars[i]->mName));
+                auto name=wide(nearbyStars[i]->mName);
+                if(starChart[i].id==origin)name+=L" · Родина капитана";
+                return marker(starChart[i].point,name);
             };
-            if(starIndex<starChart.size() && starIndex<nearbyStars.size())view.chosen=at(starIndex);
+            if(starIndex<starChart.size() && starChart[starIndex].depth)view.chosen=at(starIndex);
             if(overMap){
-                const auto hit=galaxy_universe::pickStar(starCamera,cursor.x,cursor.y,size.x,size.y,starChart);
+                const auto hit=galaxy_stage::pickStar(cursor.x,cursor.y,size.x,size.y,starChart);
                 if(hit && *hit!=starIndex && *hit<nearbyStars.size()){hoveredObject=hit;view.preview=at(*hit);}
             }
         }
@@ -705,7 +748,7 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
                 flights.push_back({unsigned(from-nearbyStars.begin()),unsigned(to-nearbyStars.begin()),
                     expedition::progress(*world.flight,elapsed/evolution::generationSeconds)});
         }
-        galaxy_universe::drawStars(device,starCamera,starChart,unsigned(starIndex),signal,flights,hoveredObject);
+        galaxy_universe::drawStars(device,starChart,unsigned(starIndex),signal,flights,hoveredObject);
     }
     if(planetDraft){
         const auto& draft=*planetDraft;
@@ -779,6 +822,21 @@ void draw(IDirect3DDevice9* device,App::cViewer* viewer){
 bool historyUsesNativeInput(){
     return (historyReady || historyDeadline) && native_menu::stockDialogOpen();
 }
+static bool chartPress=false,chartDragged=false;
+static float chartX=0,chartY=0;
+bool chartActive(){
+    return visible && !universeOpen && previousContext==SpaceContext::Galaxy &&
+        overlay==season_view::UniverseOverlay::None && view.map;
+}
+void dragChart(float x,float y,int width,int height){
+    if(!chartPress || !chartActive() || !mapPointer(x,y,width,height))return;
+    if(!chartDragged && std::hypot(x-chartX,y-chartY)<5.f)return;
+    chartDragged=true;
+    starView.zoomUntil=0;
+    starView.yaw+=(x-chartX)*3.f/height;
+    starView.pitch=std::clamp(starView.pitch+(y-chartY)*3.f/height,-1.52f,1.52f);
+    chartX=x;chartY=y;
+}
 bool pointerDown(float x,float y,int width,int height){
     if(landingTarget)return true;
     if(historyReady || historyDeadline){
@@ -797,8 +855,11 @@ bool pointerDown(float x,float y,int width,int height){
         }else if(borrowedSurface){
             if(!terraforming && !saveBlocked)pickedNative=pickNativeCreature(x,y);
         }else if(universeOpen)pickedGalaxy=galaxy_universe::pick(universeCamera,x,y,float(width),float(height),galaxies);
-        else if(previousContext==SpaceContext::Galaxy)
-            pickedStar=galaxy_universe::pickStar(starCamera,x,y,float(width),float(height),starChart);
+        else if(previousContext==SpaceContext::Galaxy && overlay==season_view::UniverseOverlay::None){
+            chartPress=true;chartDragged=false;chartX=x;chartY=y;
+            pickedStar=galaxy_stage::pickStar(x,y,float(width),float(height),starChart);
+            return true;
+        }
         else pickedPlanet=pickPlanet(x,y);
     }
     return pointerHeld!=UniverseAction::None || pickedSubject || pickedNative || pickedPlanet || pickedGalaxy || pickedStar;
@@ -829,9 +890,11 @@ bool pointerUp(float x,float y,int width,int height){
         pickedGalaxy.reset();
         return true;
     }
-    if(pickedStar){
-        if(visible && !universeOpen && previousContext==SpaceContext::Galaxy &&
-           galaxy_universe::pickStar(starCamera,x,y,float(width),float(height),starChart)==pickedStar)
+    if(chartPress){
+        chartPress=false;
+        if(!chartDragged && pickedStar && chartActive() && std::hypot(x-chartX,y-chartY)<5.f &&
+           season_view::universeHit(layout(float(width),float(height)),{x,y},view)==UniverseAction::None &&
+           galaxy_stage::pickStar(x,y,float(width),float(height),starChart)==pickedStar)
             clickedStar=pickedStar;
         pickedStar.reset();
         return true;
@@ -862,6 +925,7 @@ void restoreFloraBuildInput(){
     editor->previewAfterInput=GetTickCount64()+220;
 }
 void cancelPointer(){
+    chartPress=false;
     historyClosePressed=false;
     pointerHeld=pointerAction=UniverseAction::None;
     clickedPlanet.reset();pickedPlanet.reset();

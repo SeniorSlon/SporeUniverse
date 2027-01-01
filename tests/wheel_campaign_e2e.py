@@ -182,6 +182,7 @@ class WheelRun(Run):
         assert home.isdecimal() and int(home), "The Atlas did not report a home planet"
 
         self.shot().save(self.output / "atlas.png")
+        self.verify_star_chart(home)
         self.step = "save the campaign and return to the galaxy"
         before_save = len(self.atlas_events())
         self.click(1110, 38, atlas_hud=True)

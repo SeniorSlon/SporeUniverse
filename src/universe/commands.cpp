@@ -152,10 +152,8 @@ void perform(UniverseAction action){
         if(previousContext==SpaceContext::Galaxy && !nearbyStars.empty()){
             const size_t step=action==UniverseAction::Next?1:nearbyStars.size()-1;
             starIndex=(starIndex+step)%nearbyStars.size();
-            if(starIndex<starChart.size()){
-                starCamera.x=starChart[starIndex].x;
-                starCamera.y=starChart[starIndex].y;
-            }
+            starView.zoomUntil=0;
+            starView.focus=nearbyStars[starIndex]->mPosition;
             return;
         }
         for(size_t index=0;index<worlds.size();++index)if(selected==worlds[index].id){

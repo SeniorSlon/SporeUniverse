@@ -24,6 +24,18 @@ void releasePresentation();
 void takePresentation();
 void closeHistory();
 bool focusingCreature();
+struct StarView {
+    Math::Vector3 focus{};
+    float yaw=-.75f,pitch=.68f,distance=4.f;
+    ULONGLONG zoomUntil=0;
+    galaxy_stage::MapPoint zoomPoint{};
+};
+extern StarView starView;
+bool hideChartGuides();
+void restoreChartGuides();
+bool ensureStarView();
+bool stopStarView();
+void projectStars(App::cViewer*,float,float,std::optional<uint32_t> home);
 void registerCameras();
 
 Simulator::cCreatureAnimal* findNativeAnimal(uint32_t id);

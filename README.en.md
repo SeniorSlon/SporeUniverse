@@ -47,6 +47,8 @@ In either opening, click **Продолжить** (Continue) or press Space to a
 
 ## Raise your first species
 
+If two stars overlap, drag the map or use **WASD** to rotate it. A blue ring marks the star under the pointer. A gold ring marks your selection. Use the wheel to zoom in on a star and reveal its neighbours. Click a star and press **Enter**. Select **К звёздам** (Back to stars) to return to the same view and zoom level. In your original galaxy, a house marks the system where your journey began. Hover over the star to see **Родина капитана** (Captain’s home).
+
 1. Select a galaxy and press **Enter**. Open a star system and pick a rocky planet with at least 25% **Вода** (Water).
 2. From orbit, open **Состав планеты** (Planet composition) to see what already lives there. Return to the planet overview and click **Посеять клетки** (Seed cells).
 3. The ocean view opens automatically. Click **Продолжить** (Resume) to start time. If the button says **Пауза** (Pause), time is already running. To visit your cells again from orbit, click **Рассмотреть клетки** (View cells).

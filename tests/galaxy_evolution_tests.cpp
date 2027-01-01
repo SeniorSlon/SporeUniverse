@@ -589,6 +589,23 @@ int main(){
     assert(galaxy_stage::canObserveCells(.50f,12));
     assert(!galaxy_stage::canObserveCells(.17f,12));
     assert(!galaxy_stage::canObserveCells(.50f,0));
+    std::vector<galaxy_stage::ProjectedStar> stars{{42,{100,80},3},{12,{100,80},2},{1,{101,80},0}};
+    const auto pick=[&](float x){return galaxy_stage::pickStar(x,80,1280,720,stars);};
+    assert(galaxy_stage::chartIndex(stars,12)==1);
+    auto reordered=stars;
+    std::swap(reordered[1],reordered[2]);
+    assert(galaxy_stage::chartIndex(reordered,12)==2);
+    assert(galaxy_stage::chartIndex(reordered,99)==0);
+    assert(!stars[2].project({1400,360},1280,720));
+    assert(stars[2].projected && stars[2].point.x==1400 && !stars[2].depth);
+    assert(stars[2].project({101,80},1280,720));
+    assert(stars[2].projected && pick(101)==1u); // route endpoint, not a click target
+    stars[2].resetProjection();
+    assert(!stars[2].projected && pick(101)==1u);
+    stars[0].point.x=121;
+    assert(pick(121)==0u && pick(100)==1u && !pick(-1) && !pick(300));
+    std::reverse(stars.begin(),stars.end());
+    assert(stars[*pick(121)].id==42);
     galaxy_stage::MapCamera camera;
     camera.zoomAt(.20f,-.13f,2.f);
     const auto fixed=camera.project(.20f,-.13f);

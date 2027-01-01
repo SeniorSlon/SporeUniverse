@@ -82,34 +82,52 @@ void createGalaxy(){
     notice=L"Новая галактика готова. Открой её первую систему.";
     trace("atlas-galaxy-created");
 }
-void collectStars(cStarRecord* current){
-    nearbyStars.clear();starChart.clear();starIndex=0;
-    starCamera={};
+bool collectStars(cStarRecord* current){
+    const bool returning=!current && starIndex<nearbyStars.size();
+    const auto chosen=returning?nearbyStars[starIndex]->mKey.internalValue:0u;
     if(!current)current=Simulator::GetActiveStarRecord();
     auto* stars=Simulator::cStarManager::Get();
-    if(!current || !stars)return;
-    nearbyStars.emplace_back(current);
+    if(!current){trace("atlas-no-current-star");return false;}
+    if(!stars){trace("atlas-no-star-manager");return false;}
+    // Steve can hand us the Galactic Core. It is a camera anchor, not a solar system.
+    const auto anchor=current->mKey.internalValue;
     struct Neighbor { cStarRecordPtr star; float distance; };
     std::vector<Neighbor> nearby;
     for(const auto& sector:stars->mStarRecordGrid){
         for(const auto& candidate:sector){
-            if(!candidate || candidate.get()==current || candidate->mName.empty() ||
+            if(!candidate || candidate->mName.empty() ||
                candidate->mType<Simulator::StarType::StarG || candidate->mType>Simulator::StarType::BinaryMM)continue;
             const auto d=candidate->mPosition-current->mPosition;
-            nearby.push_back({candidate,d.Dot(d)});
+            const float distance=d.Dot(d);
+            if(std::isfinite(distance))nearby.push_back({candidate,candidate->mKey.internalValue==anchor?-1.f:distance});
         }
     }
-    const size_t count=std::min(nearby.size(),size_t(47));
-    std::partial_sort(nearby.begin(),nearby.begin()+count,nearby.end(),
-        [](const auto& a,const auto& b){return a.distance<b.distance;});
-    for(size_t i=0;i<count;++i)nearbyStars.push_back(nearby[i].star);
-    const float extent=count?std::max(1.f,std::sqrt(nearby[count-1].distance))/.43f:1.f;
-    for(const auto& star:nearbyStars){
-        const auto delta=star->mPosition-current->mPosition;
-        using Simulator::StarType;
-        const uint32_t color=star->mType==StarType::StarO?0x83b9ff:star->mType==StarType::StarM?0xff9874:0xffdc9e;
-        starChart.push_back({delta.x/extent,(delta.y*.94f+delta.z*.34f)/extent,color});
+    std::sort(nearby.begin(),nearby.end(),[](const auto& a,const auto& b){
+        if(a.distance!=b.distance)return a.distance<b.distance;
+        return a.star->mKey.internalValue<b.star->mKey.internalValue;
+    });
+    if(nearby.empty()){
+        trace("atlas-no-stellar-systems");
+        return false;
     }
+    // Keep the previous selection and view intact until a catalogue is available.
+    nearbyStars.clear();starChart.clear();starIndex=0;
+    pickedStar.reset();clickedStar.reset();
+    starView.zoomUntil=0;
+    for(const auto& neighbor:nearby)nearbyStars.push_back(neighbor.star);
+    for(const auto& star:nearbyStars)starChart.push_back({star->mKey.internalValue});
+#ifdef SPORE_CORE_PLAYTEST
+    if(std::filesystem::exists(folder/"chart-test.flag")){
+        std::ofstream catalogue(folder/"chart-ids.txt");
+        for(const auto& star:starChart)catalogue<<star.id<<'\n';
+    }
+#endif
+    if(returning)starIndex=galaxy_stage::chartIndex(starChart,chosen);
+    if(!returning || starChart[starIndex].id!=chosen){
+        starView={};
+        starView.focus=nearbyStars[starIndex]->mPosition;
+    }
+    return true;
 }
 void startStageExit(){
     updateSettlementVisibility(true);
