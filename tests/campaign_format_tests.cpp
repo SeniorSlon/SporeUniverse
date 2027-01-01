@@ -18,6 +18,9 @@ bool checkTerraformReload(){
     world.galaxy=17;
     world.lineage.founder=planet;
     world.name=L"Segeld";
+    world.deathReport=L"Клетки · погибло 2 · нехватка воды.";
+    world.sceneEvent=L"Растения · прирост +4.";
+    world.oceanEvent=L"Клетки · прирост +3.";
     world.staffOfLife=true;
     world.climate={.625f,.75f};
     world.water=.375f;
@@ -38,6 +41,10 @@ bool checkTerraformReload(){
     std::vector<Galaxy> galaxies;
     if(!saved || !readCampaign(input,restored,contacts,galaxies) || !restored.count(planet))return false;
     const auto& loaded=restored.at(planet);
+    if(loaded.sceneEvent!=world.sceneEvent || loaded.deathReport!=world.deathReport || !loaded.oceanEvent.empty()){
+        std::cerr<<"Campaign lost a planet event or restored a transient watched-cell event\n";
+        return false;
+    }
     return loaded.staffOfLife && loaded.climate.temperature==.625f && loaded.climate.atmosphere==.75f &&
         loaded.water==.375f && loaded.design && loaded.design->orbit==design.orbit &&
         loaded.design->terrain==design.terrain && loaded.design->brushes.size()==1 &&

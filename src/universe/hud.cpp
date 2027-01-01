@@ -176,7 +176,7 @@ void refresh(SpaceContext context){
     const World* world=stored?stored:(record?&local:nullptr);
     previousContext=context;
     if(!map && world){
-        view.sceneEvent=viewingColony?world->oceanEvent:world->sceneEvent;
+        sceneEvents(view,*world);
         if(usesLogistics(civicPopulation(*world)) && world->society.founded && !viewingColony){
             const auto& state=world->society;
             constexpr const wchar_t* names[]{L"Хранилище",L"Мастерская"};

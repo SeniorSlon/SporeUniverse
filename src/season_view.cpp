@@ -1703,6 +1703,46 @@ Rect microscopePanel(const UniverseView& view){
 }
 constexpr Rect logisticsPanel{21,479,625,100};
 constexpr Rect sceneReport(bool microscope){return {21,microscope?548:590,625,65};}
+// A report row only fits one line. Shorten the subject before the population change and cause.
+void sceneLine(Canvas& c,Rect box,const std::wstring& text,COLORREF color){
+    if(text.empty())return;
+    auto split=text.find(L" · ");
+    if(split!=std::wstring::npos){
+        auto old=SelectObject(c.dc,c.fonts[0]);
+        RECT full{};
+        constexpr UINT measure=DT_SINGLELINE|DT_NOPREFIX|DT_CALCRECT;
+        int nameWidth=0;
+        if(DrawTextW(c.dc,text.c_str(),-1,&full,measure) && full.right>box.w){
+            // Names can contain the delimiter too. Keep the longest suffix that fits.
+            constexpr int minimumNameWidth=30;
+            while(split!=std::wstring::npos){
+                RECT suffix{};
+                if(!DrawTextW(c.dc,text.c_str()+split,-1,&suffix,measure))break;
+                if(suffix.right+minimumNameWidth<=box.w){
+                    nameWidth=box.w-suffix.right;
+                    break;
+                }
+                split=text.find(L" · ",split+1);
+            }
+        }
+        SelectObject(c.dc,old);
+        if(nameWidth){
+            c.label({box.x,box.y,nameWidth,box.h},text.substr(0,split).c_str(),0,color);
+            c.label({box.x+nameWidth,box.y,box.w-nameWidth,box.h},text.c_str()+split,0,color);
+            return;
+        }
+    }
+    c.label(box,text.c_str(),0,color);
+}
+void sceneReports(Canvas& c,Rect report,const UniverseView& view,COLORREF ink,COLORREF gold){
+    const Rect top{35,report.y+7,595,26};
+    // Watched population events start with a name. Keep ordinary action notices intact.
+    if(view.microscope || view.sceneEvent==view.deathReport)
+        sceneLine(c,top,view.sceneEvent,ink);
+    else if(!view.sceneEvent.empty())c.label(top,view.sceneEvent.c_str(),0,ink);
+    if(view.hasSeparateDeathReport())
+        sceneLine(c,{35,report.y+33,595,26},view.deathReport,gold);
+}
 constexpr UniverseButton microscopeButtons[]{
     {UniverseAction::Toggle,{1053,29,111,26},L"Меню"},
     {UniverseAction::Play,{875,187,83,28},L"Продолжить"},
@@ -2476,9 +2516,7 @@ bool drawUniverse(IDirect3DDevice9* d,const Orbit& orbit,const UniverseView& vie
             if(!view.sceneEvent.empty() || !view.deathReport.empty()){
                 const auto report=sceneReport(view.microscope);
                 workshopPanel(*canvas,report);
-                canvas->label({35,report.y+7,595,26},view.sceneEvent.c_str(),0,ink);
-                if(view.sceneEvent!=view.deathReport)
-                    canvas->label({35,report.y+33,595,26},view.deathReport.c_str(),0,gold,true);
+                sceneReports(*canvas,report,view,ink,gold);
             }
             if(!view.communityStocks[0].empty()){
                 workshopPanel(*canvas,logisticsPanel);
