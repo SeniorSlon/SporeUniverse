@@ -2,6 +2,7 @@
 #include "state.h"
 
 namespace native_galaxy::detail {
+const wchar_t* emptyPlantHint(SpaceContext context,bool blocked,bool rockyPlanet);
 enum class RowCommand { None, ChooseSpecies, EditSeed, Observe, ApplyTask, EditEntry };
 struct RowAction {
     RowCommand command=RowCommand::None;
