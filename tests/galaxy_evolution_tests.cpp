@@ -304,6 +304,49 @@ int main(){
     const auto leading=selection::leader(temperate);
     assert(leading && temperate.branches[unsigned(*leading)].stage==Stage::Space);
     assert(temperate.branches[unsigned(*leading)].progress>=40);
+    {
+        selection::Ecosystem pool;
+        pool.random=1;
+        pool.branches[0].count=pool.branches[1].count=2;
+        for(const unsigned slots:{4u,5u,12u}){
+            unsigned shown[2]{};
+            for(unsigned i=0;i<slots;++i){
+                const auto sample=selection::modelSample(pool,i,slots,Stage::Cell);
+                if(i>=4){assert(!sample);continue;}
+                assert(sample && *sample<2);
+                ++shown[*sample];
+            }
+            assert(shown[0]==2 && shown[1]==2);
+        }
+        // Too many individuals: each lineage gets one place before repeats.
+        pool.branches[0].count=8;
+        pool.branches[1].count=4;
+        const unsigned expected[]={1,0,0,0,0,1};
+        for(unsigned i=0;i<std::size(expected);++i)
+            assert(selection::modelSample(pool,i,6,Stage::Cell)==expected[i]);
+        assert(!selection::modelSample(pool,6,6,Stage::Cell));
+        // Even the distinct lineages cannot all fit.
+        assert(selection::modelSample(pool,0,1,Stage::Cell)==1u);
+        assert(!selection::modelSample(pool,1,1,Stage::Cell));
+        assert(!selection::modelSample(pool,0,0,Stage::Cell));
+        for(auto& branch:pool.branches)branch.stage=Stage::Creature;
+        pool.branches[0].count=pool.branches[1].count=2;
+        pool.branches[2].count=7;
+        const auto visible=[&](const selection::Branch& branch){return &branch!=&pool.branches[2];};
+        const unsigned land[]={1,0,0,1};
+        for(unsigned i=0;i<std::size(land);++i)
+            assert(selection::modelSample(pool,i,5,Stage::Creature,visible)==land[i]);
+        assert(!selection::modelSample(pool,4,5,Stage::Creature,visible));
+        // Put the native resident before the visible branches to exercise the repeat filter.
+        std::swap(pool.branches[0].count,pool.branches[2].count);
+        assert(selection::valid(pool));
+        const auto skipFirst=[&](const selection::Branch& branch){return &branch!=&pool.branches[0];};
+        const unsigned filtered[]={2,1,1,2};
+        for(unsigned i=0;i<std::size(filtered);++i)
+            assert(selection::modelSample(pool,i,5,Stage::Creature,skipFirst)==filtered[i]);
+        assert(!selection::modelSample(pool,4,5,Stage::Creature,skipFirst));
+        assert(!selection::modelSample(pool,0,12,Stage::Cell));
+    }
     auto laboratory=selection::found(Seed::Ocean,41,80);
     const galaxy_ecology::Asset cellAsset{11,22,33},landAsset{44,55,66};
     auto& parent=laboratory.branches[0];

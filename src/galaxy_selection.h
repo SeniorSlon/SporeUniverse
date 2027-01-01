@@ -185,6 +185,7 @@ inline float draw(uint32_t& state){
 }
 template <class Include>
 std::optional<unsigned> modelSample(const Ecosystem& world,unsigned index,unsigned slots,Stage stage,Include include){
+    if(index>=slots)return {};
     unsigned size=0,living=0;
     const auto matches=[&](const Branch& branch){
         return branch.count && (branch.stage==Stage::Cell)==(stage==Stage::Cell) && include(branch);
@@ -196,8 +197,10 @@ std::optional<unsigned> modelSample(const Ecosystem& world,unsigned index,unsign
         if(index==living++)return i-1;
         size+=branch.count-1;
     }
-    if(index>=size+living || index>=slots || !size)return {};
-    auto rank=(index-living)*size/std::max(1u,slots-living);
+    const auto repeatIndex=index-living;
+    if(repeatIndex>=size)return {};
+    const auto repeatSlots=std::min(size,slots-living);
+    auto rank=repeatIndex*size/repeatSlots;
     for(unsigned i=0;i<world.branches.size();++i){
         if(!matches(world.branches[i]))continue;
         const auto count=world.branches[i].count-1;
